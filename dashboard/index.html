@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Launch Radar — 198 pre-token protocols, fitted, not guessed</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="hero">
+  <div class="hero-top">
+    <div>
+      <p class="kicker">TOKEN LAUNCH RADAR · SEALED SNAPSHOT <span id="asOf"></span></p>
+      <h1>Which pre-token protocol is worth farming next — and what to do about it</h1>
+      <p class="sub" id="headline"></p>
+    </div>
+    <div class="hero-num">
+      <div class="big" id="looBig"></div>
+      <div class="big-cap">median miss, leave-one-out blind test</div>
+      <div class="big" id="topBig"></div>
+      <div class="big-cap" id="topCap"></div>
+    </div>
+  </div>
+  <div class="stats" id="stats"></div>
+  <p class="formula" id="formula"></p>
+  <p class="strip" id="strip"></p>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="board" class="on">Pre-token board</button>
+  <button data-tab="live">Live-token comps</button>
+  <button data-tab="setaside">Set aside</button>
+  <button data-tab="method">Model &amp; method</button>
+</nav>
+
+<section id="tab-board" class="tab on">
+  <div class="controls">
+    <input id="q" type="search" placeholder="Search name or slug…" aria-label="Search">
+    <select id="cat" aria-label="Category"><option value="">All categories</option></select>
+    <select id="chain" aria-label="Chain"><option value="">All chains</option></select>
+    <select id="sort" aria-label="Sort">
+      <option value="implied">Sort: implied value ↓</option>
+      <option value="tvl">Sort: TVL ↓</option>
+      <option value="expected">Sort: expected value ↓</option>
+      <option value="age">Sort: age ↓</option>
+      <option value="odds">Sort: launch odds ↓</option>
+      <option value="net">Sort: net / hour ↓</option>
+    </select>
+    <label class="chk"><input id="watch" type="checkbox"> Watchlist only (40)</label>
+    <label class="ctl">Capital <select id="cap">
+      <option value="100">$100</option><option value="500">$500</option>
+      <option value="1000">$1K</option><option value="10000">$10K</option>
+      <option value="100000" selected>$100K</option></select></label>
+    <label class="ctl">Airdrop share <select id="share">
+      <option value="0.05" selected>5%</option><option value="0.10">10%</option>
+      <option value="0.20">20%</option></select></label>
+  </div>
+  <p class="count" id="count"></p>
+  <div class="tablewrap"><table id="board">
+    <thead><tr>
+      <th>#</th><th>Protocol</th><th>Category</th><th>TVL</th><th>7d</th><th>Age</th>
+      <th>Implied</th><th>Expected</th><th>Odds</th><th>Verdict</th><th>Net / hour</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table></div>
+  <p class="hint">Click a row for its model breakdown, farm plan and cost table. Net / hour recomputes live from the capital and share above.</p>
+  <article id="detail" class="detail" hidden></article>
+</section>
+
+<section id="tab-live" class="tab">
+  <p class="lede" id="liveLede"></p>
+  <div class="tablewrap"><table id="liveTab">
+    <thead><tr><th>#</th><th>Protocol</th><th>Category</th><th>TVL</th><th>Market cap</th><th>Mcap / TVL</th><th>Age</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+</section>
+
+<section id="tab-setaside" class="tab">
+  <p class="lede" id="saLede"></p>
+  <div class="tablewrap"><table id="saTab">
+    <thead><tr><th>Protocol</th><th>Category</th><th>TVL</th><th>Why it is not ranked</th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+</section>
+
+<section id="tab-method" class="tab">
+  <h2>How the number is made</h2>
+  <div id="methodBody"></div>
+</section>
+
+<footer><p id="foot"></p></footer>
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
