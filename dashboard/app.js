@@ -130,7 +130,7 @@ function showDetail(slug) {
     `<div class="cell"><b>${money(r.expected_value_usd)}</b><span>expected value</span></div>` +
     `<div class="cell"><b>${money(r.band_low_usd)} – ${money(r.band_high_usd)}</b><span>blind band P10–P90 (LOO ×${val.loo.p90})</span></div>` +
     `<div class="cell"><b class="v-${v}">${v}</b><span>verdict at ${money(cap())} · ${pct(share())}</span></div>` +
-    `<div class="cell"><b>${money0(n.net)}</b><span>net · ${money0(n.perHour)}/h · ${r.hours_total}h work</span></div>` +
+    `<div class="cell"><b>${money0(n.net)}</b><span>${money0(n.perHour)}/h · ${r.hours_total}h</span></div>` +
     `</div>` +
     `<h3>Farm plan — ${money(r.capital_tier_usd)} capital tier, about ${money0(r.gas_total_usd)} gas in total</h3>` +
     `<ol>${r.farm_steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` +
