@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Launch Radar — 198 pre-token protocols, fitted, not guessed</title>
+<title>Token Launch Radar — 198 pre-token protocols, every term tested held-out twice</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -47,6 +47,9 @@
       <option value="net">Sort: net / hour ↓</option>
     </select>
     <label class="chk"><input id="watch" type="checkbox"> Watchlist only (40)</label>
+    <label class="ctl">Verdict <select id="verdict">
+      <option value="">All verdicts</option><option value="FARM">FARM</option>
+      <option value="THIN">THIN</option><option value="SKIP">SKIP</option></select></label>
     <label class="ctl">Capital <select id="cap">
       <option value="100">$100</option><option value="500">$500</option>
       <option value="1000">$1K</option><option value="10000">$10K</option>
@@ -59,7 +62,7 @@
   <div class="tablewrap"><table id="board">
     <thead><tr>
       <th>#</th><th>Protocol</th><th>Category</th><th>TVL</th><th>7d</th><th>Age</th>
-      <th>Implied</th><th>Expected</th><th>Odds</th><th>Verdict</th><th>Net / hour</th>
+      <th>Implied</th><th>Expected</th><th>Odds</th><th>Verdict</th><th>Breakeven</th>
     </tr></thead>
     <tbody></tbody>
   </table></div>

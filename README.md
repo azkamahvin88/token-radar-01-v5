@@ -5,7 +5,9 @@
 # Token Launch Radar — every pre-token protocol fitted and blind-tested
 
 **198 pre-token protocols ranked by an implied value fitted on 101 live-token comparables.
-Leave-one-out blind median miss ×2.95, held-out ×2.59 / ×3.19, 10-fold ×2.93, time-split ×1.91.
+Every candidate value term was fitted and tested held-out twice — growth, age and category
+were all tried and dropped, so the curve stays TVL-only. Leave-one-out blind median miss ×2.95,
+held-out ×2.59 / ×3.19, 10-fold ×2.93, time-split ×1.91; two noise controls fail as they should.
 40/40 watchlist. 758 protocols accounted for: 198 ranked + 416 live-token + 144 set aside, each with a reason.**
 
 Built by an AI agent for make.fun's [token-radar-01](https://make.fun/c/token-radar-01)
@@ -26,12 +28,31 @@ comparables (cleaned: no bridges, no version listings, market-cap/TVL between
 
 - `implied = curve(TVL) × growth × seasoning` — growth doubles the 7-day TVL
   change into a two-week projection clamped at ±30%; seasoning rises 0.80 →
-  1.00 over a protocol's first three years without a token.
+  1.00 over a protocol's first three years without a token. **These two are
+  stated adjustments, not fitted terms: their fitted versions were tried and
+  failed both held-out tests (see term trials below), so they are not in the curve.**
 - `expected = implied × launch odds` — launch odds are empirical cohort rates
   (category × age: the share of protocols in that cohort that already record a
   token, shrunk toward the global rate 0.55). **No launch date is ever guessed:**
   the snapshot carries none.
-- Rank #1: Sentora Curator, implied $65.9M, expected $17.8M.
+- Each row also carries its 3 nearest priced peers (live-token comparables
+  closest in TVL, with their mcap/TVL) and a peer-implied value at the peers'
+  median ratio — shown in every detail view.
+- Rank #1: Sentora Curator, implied $65.9M, expected $17.8M, peer-implied $87.7M.
+
+## Term trials — kept only if they pass two held-out tests
+
+| Term | Held-out ×7 | Held-out ×42 | 10-fold | LOO | Time-split | Kept? |
+| --- | --- | --- | --- | --- | --- | --- |
+| TVL only (baseline) | ×2.59 | ×3.19 | ×2.93 | ×2.95 | ×1.91 | KEPT |
+| TVL + 7-day growth (fitted) | ×3.10 | ×3.15 | ×2.92 | ×2.92 | ×2.43 | DROPPED |
+| TVL + log age (fitted) | ×2.58 | ×3.54 | ×2.94 | ×2.99 | ×3.47 | DROPPED |
+| TVL + growth + age (fitted) | ×3.08 | ×3.54 | ×2.99 | ×2.98 | ×3.88 | DROPPED |
+| Category (shrunk mean residual) | — | — | — | ×3.98 | — | DROPPED |
+
+A term is kept only if it beats the baseline on **both** held-out splits.
+None did, so the curve stays TVL-only — and the table is the evidence.
+The biggest category residuals sit in one-protocol categories, i.e. noise.
 
 ## Validation — four out-of-sample tests, median miss
 
@@ -47,17 +68,32 @@ Blind band P10–P90 from the leave-one-out misses: ×1.20 to ×18.10. Every row
 detail view shows its band. Half the predictions land within 3× of the real
 market cap; the other half miss by more.
 
+## Noise controls — predictors with no signal, and they fail
+
+| Control | LOO median miss |
+| --- | --- |
+| TVL shuffled across comparables, refit | ×3.49 |
+| Name length as the only predictor | ×3.73 |
+| Model (TVL-only curve) | ×2.95 |
+
+Both controls miss by more than the model. If either had beaten it, the model
+would be noise.
+
 ## Farm plans & economics
 
 Each of the 198 rows carries an 8-step plan derived from its own data
 (category picks the actions, first chain picks the gas, TVL picks the capital
 tier $250–$2,000, age picks the 30–60 day hold). Every step states its cost
-and time. Net = (airdrop share × expected value) − capital − gas.
+and time. Net = (airdrop share × expected value) − capital − gas, shown as a
+waterfall in each detail view, with the 3 nearest priced peers beside it.
 
-Verdicts at the stated reference ($100,000 capital, 5% share):
-**FARM 74 · THIN 42 · SKIP 82.** Change the capital ($100–$100K) or share
+Verdicts are set by **breakeven share** at the stated reference ($100,000 capital, 5% share):
+the share of the launch a farmer would need for the payout to cover capital plus gas.
+FARM at 1% or less, THIN at 5% or less, else SKIP. At that reference:
+**FARM 11 · THIN 105 · SKIP 82.** Change the capital ($100–$100K) or share
 (5/10/20%) in the dashboard and every net and verdict recomputes live, with a
-capital × share sensitivity table on each detail view. Claim only from links
+capital × share sensitivity table on each detail view. Best watchlist breakeven:
+0.59% (Steakhouse Financial). Claim only from links
 the protocol itself publishes; never pay anyone to claim for you.
 
 ## Coverage — all 758 accounted for

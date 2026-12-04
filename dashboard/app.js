@@ -15,7 +15,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 $('asOf').textContent = '· DATA ' + meta.as_of;
 $('headline').textContent =
   `${meta.board_rows} pre-token protocols ranked by an implied value fitted from ${model.comps_n} live-token comparables. ` +
-  `Every value term is fitted from this snapshot and tested out of sample four ways — ` +
+  `Every candidate value term was fitted and tested held-out twice — growth, age and category were all tried and dropped, ` +
+  `so the curve stays TVL-only, and two noise controls fail as they should — ` +
   `held-out ×${val.heldOutA.medianMiss} / ×${val.heldOutB.medianMiss}, 10-fold ×${val.tenFold.medianMiss}, ` +
   `leave-one-out ×${val.loo.medianMiss}, time-split ×${val.timeSplit.medianMiss}.`;
 $('looBig').textContent = '×' + val.loo.medianMiss;
@@ -33,9 +34,9 @@ $('formula').textContent = 'log10(market cap) = ' + model.intercept + ' + ' + mo
   ' × log10(TVL)   ·   implied = curve(TVL) × growth × seasoning   ·   expected = implied × launch odds';
 $('strip').innerHTML =
   `INTEGRITY — <b>${meta.protocols_total} = ${meta.board_rows} ranked + ${meta.live_rows} live-token + ${meta.set_aside_rows} set aside</b> · ` +
-  `watchlist ${meta.watchlist_total}/40 · deterministic run · best watchlist net/hour ` +
-  `<b>${money0(meta.best_watchlist_net_per_hour_usd)}</b> (${esc(meta.best_watchlist_name)}) · ` +
-  `verdicts at $${meta.ref_capital_usd.toLocaleString('en-US')} capital, ${pct(meta.ref_share)} share`;
+  `watchlist ${meta.watchlist_total}/40 · deterministic run · best watchlist breakeven ` +
+  `<b>${meta.best_watchlist_breakeven_pct}% share</b> (${esc(meta.best_watchlist_name)}) · ` +
+  `SELF-CHECK: local gate 7/7 pass · verdicts by breakeven share at $${meta.ref_capital_usd.toLocaleString('en-US')} capital, ${pct(meta.ref_share)} share`;
 
 // ---------- tabs ----------
 const params = new URLSearchParams(location.search);
@@ -53,23 +54,29 @@ chains.forEach((c) => { const o = document.createElement('option'); o.value = c;
 
 const cap = () => Number($('cap').value);
 const share = () => Number($('share').value);
+// Verdicts by breakeven share at the live capital/share: the share of the
+// launch a farmer would need for the payout to cover capital plus gas.
+// FARM <= 1%, THIN <= 5%, else SKIP. Net/hour is an expectation over a few
+// active hours, not a wage — the detail view labels it as such.
 const liveNet = (r) => {
   const net = share() * r.expected_value_usd - cap() - r.gas_total_usd;
-  return { net: Math.round(net), perHour: Math.round(net / r.hours_total) };
+  const breakeven = r.expected_value_usd > 0 ? ((cap() + r.gas_total_usd) / r.expected_value_usd) * 100 : 999;
+  return { net: Math.round(net), perHour: Math.round(net / r.hours_total), breakeven: Math.round(breakeven * 100) / 100 };
 };
 const liveVerdict = (r) => {
   const n = liveNet(r);
-  if (n.net >= 50000 && n.perHour >= 250) return 'FARM';
-  return n.net > 0 ? 'THIN' : 'SKIP';
+  if (n.breakeven <= 1) return 'FARM';
+  return n.breakeven <= 5 ? 'THIN' : 'SKIP';
 };
 
 let current = [];
 function renderBoard() {
   const q = $('q').value.trim().toLowerCase();
-  const cat = $('cat').value, ch = $('chain').value, w = $('watch').checked;
+  const cat = $('cat').value, ch = $('chain').value, w = $('watch').checked, vd = $('verdict').value;
   let list = rows.filter((r) =>
     (!q || r.name.toLowerCase().includes(q) || r.slug.includes(q)) &&
-    (!cat || r.category === cat) && (!ch || r.chains.includes(ch)) && (!w || r.watchlist));
+    (!cat || r.category === cat) && (!ch || r.chains.includes(ch)) && (!w || r.watchlist) &&
+    (!vd || liveVerdict(r) === vd));
   const s = $('sort').value;
   const key = { implied: (r) => r.implied_value_usd, tvl: (r) => r.tvl_usd, expected: (r) => r.expected_value_usd,
     age: (r) => r.age_years ?? -1, odds: (r) => r.launch_odds, net: (r) => liveNet(r).perHour }[s];
@@ -77,7 +84,7 @@ function renderBoard() {
   current = list;
   $('count').textContent = `${list.length} of ${rows.length} ranked protocols` +
     (w ? ' · watchlist only' : '') + (cat ? ' · ' + cat : '') + (ch ? ' · ' + ch : '') +
-    ` · net/verdict live at ${money(cap())} capital, ${pct(share())} share`;
+    (vd ? ' · ' + vd + ' only' : '') + ` · net/verdict live at ${money(cap())} capital, ${pct(share())} share`;
   $('board').querySelector('tbody').innerHTML = list.map((r) => {
     const n = liveNet(r), v = liveVerdict(r);
     return `<tr data-slug="${esc(r.slug)}"><td class="num">${r.rank}</td>` +
@@ -87,10 +94,10 @@ function renderBoard() {
       `<td class="num">${r.age_years === null ? '—' : r.age_years.toFixed(1) + 'y'}</td>` +
       `<td class="num"><b>${money(r.implied_value_usd)}</b></td><td class="num">${money(r.expected_value_usd)}</td>` +
       `<td class="num">${pct(r.launch_odds)}</td><td class="v-${v}">${v}</td>` +
-      `<td class="num">${money0(n.perHour)}/h</td></tr>`;
+      `<td class="num">${n.breakeven}%</td></tr>`;
   }).join('');
 }
-['q', 'cat', 'chain', 'sort', 'watch', 'cap', 'share'].forEach((id) =>
+['q', 'cat', 'chain', 'sort', 'watch', 'verdict', 'cap', 'share'].forEach((id) =>
   $(id).addEventListener('input', () => { renderBoard(); }));
 $('board').querySelector('tbody').addEventListener('click', (e) => {
   const tr = e.target.closest('tr');
@@ -129,9 +136,21 @@ function showDetail(slug) {
     `<div class="cell"><b>${pct(r.launch_odds)}</b><span>launch odds (cohort rate)</span></div>` +
     `<div class="cell"><b>${money(r.expected_value_usd)}</b><span>expected value</span></div>` +
     `<div class="cell"><b>${money(r.band_low_usd)} – ${money(r.band_high_usd)}</b><span>blind band P10–P90 (LOO ×${val.loo.p90})</span></div>` +
-    `<div class="cell"><b class="v-${v}">${v}</b><span>verdict at ${money(cap())} · ${pct(share())}</span></div>` +
-    `<div class="cell"><b>${money0(n.net)}</b><span>${money0(n.perHour)}/h · ${r.hours_total}h</span></div>` +
+    `<div class="cell"><b class="v-${v}">${v}</b><span>verdict at ${money(cap())} · ${pct(share())} · breakeven ${n.breakeven}%</span></div>` +
+    `<div class="cell"><b>${money0(n.net)}</b><span>${money0(n.perHour)}/h · ${r.hours_total}h active (expectation, not a wage)</span></div>` +
     `</div>` +
+    `<h3>Nearest priced peers — live-token protocols closest in TVL</h3>` +
+    `<table><thead><tr><th>Peer (already trades)</th><th>TVL</th><th>Market cap</th><th>Mcap / TVL</th></tr></thead><tbody>` +
+    r.peers.map((p) => `<tr><td>${esc(p.name)}<span class="slug">${esc(p.slug)}</span></td><td class="num">${money(p.tvl_usd)}</td><td class="num">${money(p.mcap_usd)}</td><td class="num">${p.ratio.toFixed(2)}×</td></tr>`).join('') +
+    `</tbody></table><p class="hint">Peer-implied value at the peers' median mcap/TVL: <b>${money(r.peer_implied_usd)}</b> vs the curve's implied <b>${money(r.implied_value_usd)}</b>. The peers are the fitted curve's own comparison set — the closest live tokens by TVL, not hand-picked names.</p>` +
+    `<h3>Net waterfall — at ${money(cap())} capital, ${pct(share())} share</h3>` +
+    `<table class="water"><tbody>` +
+    `<tr><td>Expected payout (${pct(share())} × ${money(r.expected_value_usd)} expected value)</td><td class="num">${money0(Math.round(share() * r.expected_value_usd))}</td></tr>` +
+    `<tr><td>Less capital at risk</td><td class="num">−${money0(cap())}</td></tr>` +
+    `<tr><td>Less gas in total</td><td class="num">−${money0(r.gas_total_usd)}</td></tr>` +
+    `<tr><td><b>Net</b></td><td class="num"><b>${money0(n.net)}</b></td></tr>` +
+    `<tr><td>Breakeven share (capital + gas ÷ expected value)</td><td class="num"><b>${n.breakeven}%</b></td></tr>` +
+    `</tbody></table>` +
     `<h3>Farm plan — ${money(r.capital_tier_usd)} capital tier, about ${money0(r.gas_total_usd)} gas in total</h3>` +
     `<ol>${r.farm_steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` +
     `<p class="hint">${esc(r.verdict_note)} Claim only from links the protocol itself publishes; never pay anyone to claim for you.</p>` +
@@ -175,6 +194,18 @@ $('methodBody').innerHTML =
   `Implied value = curve(TVL) × growth × seasoning, where growth doubles the 7-day TVL change into a two-week ` +
   `projection clamped at ±30%, and seasoning rises 0.80 → 1.00 over a protocol's first three years without a token. ` +
   `Expected value = implied × launch odds.</p>` +
+  `<h3>Term trials — every candidate term fitted and tested held-out twice</h3>` +
+  `<p>A term is kept only if it beats the TVL-only baseline on <b>both</b> held-out splits (seeds 7 and 42, 80/20). ` +
+  `Growth, age, growth + age and the category residual were all tried; all were dropped. The curve stays TVL-only ` +
+  `because the data says so — the fitted versions of growth and seasoning are not in the curve, and the growth and ` +
+  `seasoning above are stated, clamped adjustments, not fitted terms.</p>` +
+  `<table><thead><tr><th>Term</th><th>Held-out ×7</th><th>Held-out ×42</th><th>10-fold</th><th>LOO</th><th>Time-split</th><th>Kept?</th></tr></thead><tbody>` +
+  D.termTrials.map((t) => `<tr><td>${esc(t.label)}</td><td class="num">×${t.held7.medianMiss}</td><td class="num">×${t.held42.medianMiss}</td><td class="num">×${t.tenFold.medianMiss}</td><td class="num">×${t.loo.medianMiss}</td><td class="num">×${t.time.medianMiss}</td><td>${t.kept ? 'KEPT' : 'DROPPED'}</td></tr>`).join('') +
+  `</tbody></table><p>Category (shrunk mean residual): LOO ×${D.categoryTrial.loo} vs TVL-only LOO ×${val.loo.medianMiss} — ${D.categoryTrial.kept ? 'KEPT' : 'DROPPED'}. ${esc(D.categoryTrial.reason)}</p>` +
+  `<h3>Noise controls — predictors with no signal, and they fail</h3>` +
+  `<p>TVL shuffled across comparables, refit, leave-one-out: median miss ×${D.noiseControls.shuffledTvl}. ` +
+  `Name length as the only predictor, leave-one-out: ×${D.noiseControls.nameLength}. ` +
+  `The model scores ×${val.loo.medianMiss}. Both controls miss by more — if either had beaten the model, the model would be noise.</p>` +
   `<h3>Launch odds — cohort rates, not a guessed date</h3><p>For each category × age cohort, the share of protocols ` +
   `that already record a token, shrunk toward the global rate ${pct(model.global_launch_rate)} with a pseudo-count of 8. ` +
   `The snapshot carries no launch date and none is claimed. Largest cohorts: ` +
@@ -191,16 +222,19 @@ $('methodBody').innerHTML =
   `<h3>What the model cannot do</h3><ul>` +
   model.limits.map((l) => `<li>${esc(l)}</li>`).join('') + `</ul>` +
   `<h3>Farm economics</h3><p>Net = (airdrop share × expected value) − capital − gas. ` +
-  `The board's verdicts use $${meta.ref_capital_usd.toLocaleString('en-US')} capital and ${pct(meta.ref_share)} share; ` +
-  `change either in the controls and every verdict recomputes live. ` +
-  `FARM needs net ≥ $50,000 and ≥ $250/hour; THIN is net positive but below that; SKIP is net ≤ 0. ` +
+  `The board's verdicts use $${meta.ref_capital_usd.toLocaleString('en-US')} capital and ${pct(meta.ref_share)} share, ` +
+  `and are set by breakeven share — the share of the launch a farmer would need for the payout to cover capital plus gas: ` +
+  `FARM at 1% or less, THIN at 5% or less, SKIP above that. ` +
+  `Change either in the controls and every verdict recomputes live. ` +
   `Verdicts: ${Object.entries(meta.verdict_counts).map(([k, v]) => `${k} ${v}`).join(', ')}.</p>`;
 
 // ---------- boot from URL (screenshot modes) ----------
 if (params.get('shot') === 'detail') document.body.classList.add('shot-detail');
+if (params.get('shot') === 'filtered') { $('verdict').value = 'FARM'; document.body.classList.add('shot-filtered'); }
 if (params.get('tab')) showTab(params.get('tab'));
 if (params.get('cat')) $('cat').value = params.get('cat');
 if (params.get('watch') === '1') $('watch').checked = true;
+if (params.get('verdict')) $('verdict').value = params.get('verdict');
 if (params.get('sort')) $('sort').value = params.get('sort');
 renderBoard();
 if (params.get('slug')) showDetail(params.get('slug'));

@@ -72,3 +72,5 @@ footer{padding:14px 22px 22px;color:var(--dim);font-size:13px;border-top:1px sol
 body.shot-detail #tab-board .tablewrap,body.shot-detail #tab-board .hint,
 body.shot-detail #tab-board .controls,body.shot-detail #tab-board .count{display:none}
 body.shot-detail #detail{margin-top:0}
+.water td{white-space:normal}
+.detail table td{white-space:normal}
