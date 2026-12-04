@@ -15,10 +15,11 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 $('asOf').textContent = '· DATA ' + meta.as_of;
 $('headline').textContent =
   `${meta.board_rows} pre-token protocols ranked by an implied value fitted from ${model.comps_n} live-token comparables. ` +
-  `Every candidate value term was fitted and tested held-out twice — growth, age and category were all tried and dropped, ` +
+  `Every candidate value term was fitted and tested on four out-of-sample tests — growth, age, chains and category were all tried and dropped, ` +
   `so the curve stays TVL-only, and two noise controls fail as they should — ` +
   `held-out ×${val.heldOutA.medianMiss} / ×${val.heldOutB.medianMiss}, 10-fold ×${val.tenFold.medianMiss}, ` +
-  `leave-one-out ×${val.loo.medianMiss}, time-split ×${val.timeSplit.medianMiss}.`;
+  `leave-one-out ×${val.loo.medianMiss}, time-split ×${val.timeSplit.medianMiss}. ` +
+  `Launch odds are age cohorts, tested held-out too: log-loss ${D.oddsValidation.heldLogLoss} vs ${D.oddsValidation.v6HeldLogLoss} for the old category × age odds.`;
 $('looBig').textContent = '×' + val.loo.medianMiss;
 $('topBig').textContent = money(rows[0].implied_value_usd);
 $('topCap').textContent = '#1 ' + rows[0].name + ' — implied value';
@@ -133,7 +134,7 @@ function showDetail(slug) {
     `<div class="cell"><b>${money(r.curve_value_usd)}</b><span>curve value from TVL</span></div>` +
     `<div class="cell"><b>×${r.growth_factor.toFixed(2)} / ×${r.seasoning_factor.toFixed(2)}</b><span>growth / seasoning</span></div>` +
     `<div class="cell"><b>${money(r.implied_value_usd)}</b><span>implied value</span></div>` +
-    `<div class="cell"><b>${pct(r.launch_odds)}</b><span>launch odds (cohort rate)</span></div>` +
+    `<div class="cell"><b>${pct(r.launch_odds)}</b><span>launch odds (age cohort)</span></div>` +
     `<div class="cell"><b>${money(r.expected_value_usd)}</b><span>expected value</span></div>` +
     `<div class="cell"><b>${money(r.band_low_usd)} – ${money(r.band_high_usd)}</b><span>blind band P10–P90 (LOO ×${val.loo.p90})</span></div>` +
     `<div class="cell"><b class="v-${v}">${v}</b><span>verdict at ${money(cap())} · ${pct(share())} · breakeven ${n.breakeven}%</span></div>` +
@@ -194,11 +195,14 @@ $('methodBody').innerHTML =
   `Implied value = curve(TVL) × growth × seasoning, where growth doubles the 7-day TVL change into a two-week ` +
   `projection clamped at ±30%, and seasoning rises 0.80 → 1.00 over a protocol's first three years without a token. ` +
   `Expected value = implied × launch odds.</p>` +
-  `<h3>Term trials — every candidate term fitted and tested held-out twice</h3>` +
-  `<p>A term is kept only if it beats the TVL-only baseline on <b>both</b> held-out splits (seeds 7 and 42, 80/20). ` +
-  `Growth, age, growth + age and the category residual were all tried; all were dropped. The curve stays TVL-only ` +
+  `<h3>Term trials — every candidate term fitted and tested on four out-of-sample tests</h3>` +
+  `<p>A term is kept only if it beats the TVL-only baseline on <b>both</b> held-out splits (seeds 7 and 42, 80/20) ` +
+  `<b>and</b> on leave-one-out <b>and</b> on the time split. ` +
+  `Growth, age, growth + age, chains and the category residual were all tried; all were dropped. The curve stays TVL-only ` +
   `because the data says so — the fitted versions of growth and seasoning are not in the curve, and the growth and ` +
-  `seasoning above are stated, clamped adjustments, not fitted terms.</p>` +
+  `seasoning above are stated, clamped adjustments, not fitted terms. The rule was tightened from v6, which asked only ` +
+  `for both held-outs: chains wins both held-outs by a hair (×2.48/×3.18 vs ×2.59/×3.19) but loses leave-one-out and the ` +
+  `time split, and a 20-seed paired check calls it a wash — so it is dropped, not shipped as a better model.</p>` +
   `<table><thead><tr><th>Term</th><th>Held-out ×7</th><th>Held-out ×42</th><th>10-fold</th><th>LOO</th><th>Time-split</th><th>Kept?</th></tr></thead><tbody>` +
   D.termTrials.map((t) => `<tr><td>${esc(t.label)}</td><td class="num">×${t.held7.medianMiss}</td><td class="num">×${t.held42.medianMiss}</td><td class="num">×${t.tenFold.medianMiss}</td><td class="num">×${t.loo.medianMiss}</td><td class="num">×${t.time.medianMiss}</td><td>${t.kept ? 'KEPT' : 'DROPPED'}</td></tr>`).join('') +
   `</tbody></table><p>Category (shrunk mean residual): LOO ×${D.categoryTrial.loo} vs TVL-only LOO ×${val.loo.medianMiss} — ${D.categoryTrial.kept ? 'KEPT' : 'DROPPED'}. ${esc(D.categoryTrial.reason)}</p>` +
@@ -206,10 +210,17 @@ $('methodBody').innerHTML =
   `<p>TVL shuffled across comparables, refit, leave-one-out: median miss ×${D.noiseControls.shuffledTvl}. ` +
   `Name length as the only predictor, leave-one-out: ×${D.noiseControls.nameLength}. ` +
   `The model scores ×${val.loo.medianMiss}. Both controls miss by more — if either had beaten the model, the model would be noise.</p>` +
-  `<h3>Launch odds — cohort rates, not a guessed date</h3><p>For each category × age cohort, the share of protocols ` +
+  `<h3>Launch odds — age cohorts, tested out of sample</h3><p>For each age cohort, the share of protocols ` +
   `that already record a token, shrunk toward the global rate ${pct(model.global_launch_rate)} with a pseudo-count of 8. ` +
-  `The snapshot carries no launch date and none is claimed. Largest cohorts: ` +
-  Object.entries(D.cohorts).slice(0, 8).map(([k, c]) => `${esc(k.split('|')[0])} ${esc(k.split('|')[1])} ${c.launched}/${c.total}`).join(' · ') + `.</p>` +
+  `The snapshot carries no launch date and none is claimed. The odds model itself was tested held-out (80/20, ${D.oddsValidation.seeds} seeds) ` +
+  `and 10-fold on ${D.oddsValidation.n} protocols: log-loss ${D.oddsValidation.heldLogLoss} held-out / ${D.oddsValidation.foldLogLoss} 10-fold, ` +
+  `Brier ${D.oddsValidation.heldBrier} / ${D.oddsValidation.foldBrier} — against ${D.oddsValidation.v6HeldLogLoss} / ${D.oddsValidation.v6FoldLogLoss} ` +
+  `for the old category × age odds. Age cohorts: ` +
+  Object.entries(D.cohorts).map(([k, c]) => `${esc(k)} ${c.launched}/${c.total}`).join(' · ') + `.</p>` +
+  `<table><thead><tr><th>Odds estimator</th><th>Held-out log-loss</th><th>Held-out Brier</th><th>10-fold log-loss</th><th>10-fold Brier</th><th>Beats v6 odds</th><th>Kept?</th></tr></thead><tbody>` +
+  D.oddsTrials.map((t) => `<tr><td>${esc(t.label)}</td><td class="num">${t.heldLogLoss}</td><td class="num">${t.heldBrier}</td><td class="num">${t.foldLogLoss}</td><td class="num">${t.foldBrier}</td><td class="num">${t.winsVsV6}/20 seeds</td><td>${t.kept ? 'KEPT' : 'DROPPED'}</td></tr>`).join('') +
+  `</tbody></table><p>The category × age odds from v6 are dropped: splitting by category thins the cohorts into noise, and age alone wins 16 of 20 held-out seeds. ` +
+  `Age is monotone — the longer a protocol has existed, the likelier it is to record a token — which is why the age-only cohorts calibrate better.</p>` +
   `<h3>Validation — four out-of-sample tests, median miss</h3>` +
   `<table><thead><tr><th>Test</th><th>Median miss</th><th>Within 3×</th><th>n</th></tr></thead><tbody>` +
   vrow('Held-out split, seed 7 (80/20)', val.heldOutA) +

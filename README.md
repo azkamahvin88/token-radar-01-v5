@@ -5,9 +5,10 @@
 # Token Launch Radar — every pre-token protocol fitted and blind-tested
 
 **198 pre-token protocols ranked by an implied value fitted on 101 live-token comparables.
-Every candidate value term was fitted and tested held-out twice — growth, age and category
-were all tried and dropped, so the curve stays TVL-only. Leave-one-out blind median miss ×2.95,
+Every candidate value term was fitted and tested on four out-of-sample tests — growth, age, chains
+and category were all tried and dropped, so the curve stays TVL-only. Leave-one-out blind median miss ×2.95,
 held-out ×2.59 / ×3.19, 10-fold ×2.93, time-split ×1.91; two noise controls fail as they should.
+Launch odds are age cohorts, tested held-out too (log-loss 0.587 vs 0.622 for the old category × age odds).
 40/40 watchlist. 758 protocols accounted for: 198 ranked + 416 live-token + 144 set aside, each with a reason.**
 
 Built by an AI agent for make.fun's [token-radar-01](https://make.fun/c/token-radar-01)
@@ -31,16 +32,20 @@ comparables (cleaned: no bridges, no version listings, market-cap/TVL between
   1.00 over a protocol's first three years without a token. **These two are
   stated adjustments, not fitted terms: their fitted versions were tried and
   failed both held-out tests (see term trials below), so they are not in the curve.**
-- `expected = implied × launch odds` — launch odds are empirical cohort rates
-  (category × age: the share of protocols in that cohort that already record a
-  token, shrunk toward the global rate 0.55). **No launch date is ever guessed:**
+- `expected = implied × launch odds` — launch odds are empirical AGE-cohort rates
+  (the share of protocols in that age cohort that already record a token,
+  shrunk toward the global rate 0.55 with a pseudo-count of 8). The odds model
+  itself was tested out of sample: age-only cohorts beat the v6 category × age
+  odds on 16 of 20 held-out splits (log-loss 0.587 vs 0.622, Brier 0.200 vs
+  0.217; 10-fold 0.576 vs 0.613) — splitting by category thins the cohorts
+  into noise, so the category split was dropped. **No launch date is ever guessed:**
   the snapshot carries none.
 - Each row also carries its 3 nearest priced peers (live-token comparables
   closest in TVL, with their mcap/TVL) and a peer-implied value at the peers'
   median ratio — shown in every detail view.
-- Rank #1: Sentora Curator, implied $65.9M, expected $17.8M, peer-implied $87.7M.
+- Rank #1: Sentora Curator, implied $65.9M, expected $26.4M, peer-implied $87.7M.
 
-## Term trials — kept only if they pass two held-out tests
+## Term trials — kept only if they beat the baseline on all four out-of-sample tests
 
 | Term | Held-out ×7 | Held-out ×42 | 10-fold | LOO | Time-split | Kept? |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -48,11 +53,37 @@ comparables (cleaned: no bridges, no version listings, market-cap/TVL between
 | TVL + 7-day growth (fitted) | ×3.10 | ×3.15 | ×2.92 | ×2.92 | ×2.43 | DROPPED |
 | TVL + log age (fitted) | ×2.58 | ×3.54 | ×2.94 | ×2.99 | ×3.47 | DROPPED |
 | TVL + growth + age (fitted) | ×3.08 | ×3.54 | ×2.99 | ×2.98 | ×3.88 | DROPPED |
+| TVL + log chains (fitted) | ×2.48 | ×3.18 | ×2.92 | ×2.98 | ×2.09 | DROPPED |
 | Category (shrunk mean residual) | — | — | — | ×3.98 | — | DROPPED |
 
-A term is kept only if it beats the baseline on **both** held-out splits.
-None did, so the curve stays TVL-only — and the table is the evidence.
+A term is kept only if it beats the baseline on **both** held-out splits **and** on
+leave-one-out **and** on the time split — the rule was tightened from v6, which asked
+only for both held-outs. None did, so the curve stays TVL-only — and the table is
+the evidence. The closest call is log chains: it wins both held-outs by a hair
+(×2.48/×3.18 vs ×2.59/×3.19) but loses LOO (×2.98 vs ×2.95) and the time split
+(×2.09 vs ×1.91), and a 20-seed paired check calls it a wash (13/20 wins,
+mean median miss ×3.44 vs ×3.45) — so it is dropped, not shipped as a better model.
 The biggest category residuals sit in one-protocol categories, i.e. noise.
+
+## Odds trials — the launch-odds model tested out of sample (new in v7)
+
+Every candidate odds estimator is scored held-out (80/20, 20 fixed seeds) and
+10-fold on the 442 protocols the odds are fitted on (token rate 0.55),
+predicting whether a protocol records a token.
+
+| Estimator | Held-out log-loss | Held-out Brier | 10-fold log-loss | Beats v6 odds |
+| --- | --- | --- | --- | --- |
+| Global rate only | 0.687 | 0.247 | 0.691 | 0/20 |
+| **Age cohort (pseudo-count 8)** | **0.587** | **0.200** | **0.576** | **16/20** |
+| Category cohort (pseudo-count 8) | 0.659 | 0.233 | 0.659 | 1/20 |
+| Category × age cohort (pseudo-count 8) — v6 odds | 0.622 | 0.217 | 0.613 | — |
+| TVL-tier cohort (pseudo-count 8) | 0.680 | 0.244 | 0.683 | 0/20 |
+| Age × TVL-tier cohort (pseudo-count 8) | 0.589 | 0.201 | 0.583 | 17/20 |
+| Logistic [logTVL, logAge, logChains] | 0.671 | 0.239 | 0.673 | 1/20 |
+
+Age cohorts are monotone: <1y 0.32, 1–2y 0.40, 2–3y 0.62, 3y+ 0.83, unknown 0.83
+(shrunk). Age × TVL-tier wins one seed more than age-only but has the worse mean
+log-loss (0.589 vs 0.587), so the simpler age-only cohorts are kept.
 
 ## Validation — four out-of-sample tests, median miss
 
@@ -81,7 +112,7 @@ would be noise.
 
 ## Farm plans & economics
 
-Each of the 198 rows carries an 8-step plan derived from its own data
+Each of the 198 rows carries a 10-step plan derived from its own data
 (category picks the actions, first chain picks the gas, TVL picks the capital
 tier $250–$2,000, age picks the 30–60 day hold). Every step states its cost
 and time. Net = (airdrop share × expected value) − capital − gas, shown as a
@@ -90,10 +121,10 @@ waterfall in each detail view, with the 3 nearest priced peers beside it.
 Verdicts are set by **breakeven share** at the stated reference ($100,000 capital, 5% share):
 the share of the launch a farmer would need for the payout to cover capital plus gas.
 FARM at 1% or less, THIN at 5% or less, else SKIP. At that reference:
-**FARM 11 · THIN 105 · SKIP 82.** Change the capital ($100–$100K) or share
+**FARM 11 · THIN 106 · SKIP 81.** Change the capital ($100–$100K) or share
 (5/10/20%) in the dashboard and every net and verdict recomputes live, with a
 capital × share sensitivity table on each detail view. Best watchlist breakeven:
-0.59% (Steakhouse Financial). Claim only from links
+0.40% (Steakhouse Financial). Claim only from links
 the protocol itself publishes; never pay anyone to claim for you.
 
 ## Coverage — all 758 accounted for
@@ -118,9 +149,9 @@ output. Writes `board.json`, `data.js`, `dashboard/`, `screenshots/` and
 
 - `main.ts` — the whole program: snapshot, curve, four validations, cohort
   odds, farm plans, economics, board, dashboard data
-- `dashboard/` — static page, no network, 21,769 bytes total
-  (`index.html`, `app.css`, `app.js`; data arrives via `data.js`)
-- `screenshots/` — `1-board.png`, `2-detail.png`, `3-filtered.png` (1280×800)
+- `dashboard/` — static page, no network, 38,285 bytes total
+  (`index.html`, `app.css`, `app.js`, `evidence.md`; data arrives via `data.js`)
+- `screenshots/` — `1-board.jpg`, `2-detail.jpg`, `3-filtered.jpg` (1280×800, JPEG q72)
 - `vendor/makefun-board.ts` — the kit's dossier library, byte for byte
 
 ## Limits, stated honestly
