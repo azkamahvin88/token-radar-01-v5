@@ -6,9 +6,13 @@
 
 **198 pre-token protocols ranked by an implied value fitted on 101 live-token comparables.
 Every candidate value term was fitted and tested on four out-of-sample tests — growth, age, chains
-and category were all tried and dropped, so the curve stays TVL-only. Leave-one-out blind median miss ×2.95,
+and category were all tried and dropped, and so were a Huber fit and a ridge fit (k=64) on the
+3-signal spec, so the curve stays TVL-only. Leave-one-out blind median miss ×2.95,
 held-out ×2.59 / ×3.19, 10-fold ×2.93, time-split ×1.91; two noise controls fail as they should.
-Launch odds are age cohorts, tested held-out too (log-loss 0.587 vs 0.622 for the old category × age odds).
+Launch odds are age cohorts, tested held-out too (log-loss 0.587 vs 0.622 for the old category × age odds,
+AUC 0.738; a peer-odds challenger lost on all three of log-loss, Brier and AUC). Bootstrap (200 refits)
+puts #1 at rank #1–#1. The 6 biggest TVL rows sit in a Giants lane valued by fee, and every farm verdict
+is the stricter of breakeven share and pro-rata economics — only 1 row is FARM on both.
 40/40 watchlist. 758 protocols accounted for: 198 ranked + 416 live-token + 144 set aside, each with a reason.**
 
 Built by an AI agent for make.fun's [token-radar-01](https://make.fun/c/token-radar-01)
@@ -37,13 +41,39 @@ comparables (cleaned: no bridges, no version listings, market-cap/TVL between
   shrunk toward the global rate 0.55 with a pseudo-count of 8). The odds model
   itself was tested out of sample: age-only cohorts beat the v6 category × age
   odds on 16 of 20 held-out splits (log-loss 0.587 vs 0.622, Brier 0.200 vs
-  0.217; 10-fold 0.576 vs 0.613) — splitting by category thins the cohorts
-  into noise, so the category split was dropped. **No launch date is ever guessed:**
+  0.217, AUC 0.738 vs 0.707; 10-fold 0.576 vs 0.613, AUC 0.724 vs 0.718) —
+  splitting by category thins the cohorts into noise, so the category split
+  was dropped. A peer-odds challenger (token rate among each protocol's 10
+  nearest counted neighbours by TVL) was trialled in v8 and lost on all three
+  of log-loss, Brier and AUC. **No launch date is ever guessed:**
   the snapshot carries none.
 - Each row also carries its 3 nearest priced peers (live-token comparables
   closest in TVL, with their mcap/TVL) and a peer-implied value at the peers'
-  median ratio — shown in every detail view.
+  median ratio — shown in every detail view, with a Compare-3 panel (the row
+  vs its 2 nearest peers) added in v8.
 - Rank #1: Sentora Curator, implied $65.9M, expected $26.4M, peer-implied $87.7M.
+  Bootstrap (200 refits of the curve on resampled comparables) puts it at rank
+  #1–#1, implied P10–P90 $44.5M–$100.0M.
+
+## v8 additions — Giants lane, pro-rata verdicts, bootstrap, What-If refit
+
+- **Giants lane:** the 6 biggest TVL rows (Sentora Curator, Steakhouse Financial,
+  Gauntlet, Veda, USDD, Nonce Capital) are quarantined into a lane ranked by a
+  fee-based value (TVL × 5% yield × 15% take-rate × 10–20× multiple, mid 15×),
+  not by the TVL curve. The fee values come out higher than the curve-implied
+  ones — the lane reframes the giants, it does not discount them.
+- **Pro-rata farm economics:** beside every breakeven share, each verdict shows
+  what a farm at the plan's own capital tier ($250–$2,000) actually gets when
+  the launch's farmer pool (5% of expected value) is split pro-rata by capital
+  committed, with farmers in aggregate holding 0.5% of TVL. The board verdict
+  is the stricter of the two: breakeven-only FARM 11 / THIN 106 / SKIP 81,
+  pro-rata-only FARM 69 / THIN 63 / SKIP 66, combined FARM 1 / THIN 57 /
+  SKIP 140. Only Lofty (#30) survives both tests. Sensitivity at 1% of TVL
+  is computed in-run (pro-rata FARM 16 / THIN 53 / SKIP 129) and reported in
+  evidence.md.
+- **What-If refit:** the method tab refits OLS in the browser from the 101
+  comparables embedded in data.js and shows the refitted coefficients plus how
+  the top 10 moves — a real computation, not a canned answer.
 
 ## Term trials — kept only if they beat the baseline on all four out-of-sample tests
 
@@ -54,7 +84,9 @@ comparables (cleaned: no bridges, no version listings, market-cap/TVL between
 | TVL + log age (fitted) | ×2.58 | ×3.54 | ×2.94 | ×2.99 | ×3.47 | DROPPED |
 | TVL + growth + age (fitted) | ×3.08 | ×3.54 | ×2.99 | ×2.98 | ×3.88 | DROPPED |
 | TVL + log chains (fitted) | ×2.48 | ×3.18 | ×2.92 | ×2.98 | ×2.09 | DROPPED |
-| Category (shrunk mean residual) | — | — | — | ×3.98 | — | DROPPED |
+| Huber 3-signal [logTVL, logAge, logChains] | ×2.51 | ×3.32 | ×3.02 | ×3.11 | ×4.04 | DROPPED |
+| Ridge k=64 3-signal [logTVL, logAge, logChains] | ×2.72 | ×1.98 | ×3.62 | ×3.71 | ×2.46 | DROPPED |
+| Category (shrunk mean residual) | — | — | — | ×3.38 | — | DROPPED |
 
 A term is kept only if it beats the baseline on **both** held-out splits **and** on
 leave-one-out **and** on the time split — the rule was tightened from v6, which asked

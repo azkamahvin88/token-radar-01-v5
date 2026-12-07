@@ -18,6 +18,18 @@ h1{margin:0 0 8px;font-size:30px;line-height:1.15;max-width:760px}
 .stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:120px}
 .stat b{display:block;font:800 22px var(--mono)}
 .stat span{color:var(--mut);font-size:12px}
+.hero-strip{display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 10px}
+.hs-cell{background:var(--panel2);border:1px solid var(--acc);border-radius:10px;padding:10px 14px;min-width:170px;flex:1}
+.hs-cell b{display:block;font:800 20px var(--mono);color:var(--acc)}
+.hs-cell span{color:var(--mut);font-size:12px}
+.giant-mark{color:var(--acc2)}
+#giants{margin-bottom:16px}
+#giants h2{margin:0 0 6px;font-size:18px;color:var(--acc2)}
+#giants table{cursor:pointer}
+#whatif{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin:14px 0}
+#whatif p{color:var(--mut);max-width:860px}
+#whatif button{background:var(--acc);color:#14100a;border:0;border-radius:8px;padding:9px 16px;font:700 14px inherit;cursor:pointer;margin-left:8px}
+#whatif code{font-family:var(--mono);color:var(--ink);background:var(--panel2);padding:1px 5px;border-radius:4px}
 .formula{font:14px var(--mono);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:6px 0}
 .strip{color:var(--mut);font-size:13px;margin:8px 0 0}
 .strip b{color:var(--acc2)}
@@ -70,7 +82,10 @@ footer{padding:14px 22px 22px;color:var(--dim);font-size:13px;border-top:1px sol
 }
 /* Screenshot mode: detail shot shows the detail panel right under the hero. */
 body.shot-detail #tab-board .tablewrap,body.shot-detail #tab-board .hint,
-body.shot-detail #tab-board .controls,body.shot-detail #tab-board .count{display:none}
+body.shot-detail #tab-board .controls,body.shot-detail #tab-board .count,
+body.shot-detail #giants,body.shot-filtered #giants{display:none}
+body.shot-detail .hero-strip,body.shot-detail .stats,body.shot-detail .formula,body.shot-detail .strip{display:none}
+body.shot-filtered .hero-strip,body.shot-filtered .stats,body.shot-filtered .formula,body.shot-filtered .strip{display:none}
 body.shot-detail #detail{margin-top:0}
 .water td{white-space:normal}
 .detail table td{white-space:normal}

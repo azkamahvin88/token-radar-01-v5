@@ -22,6 +22,7 @@
     </div>
   </div>
   <div class="stats" id="stats"></div>
+  <div class="hero-strip" id="heroStrip"></div>
   <p class="formula" id="formula"></p>
   <p class="strip" id="strip"></p>
 </header>
@@ -34,6 +35,7 @@
 </nav>
 
 <section id="tab-board" class="tab on">
+  <div id="giants"></div>
   <div class="controls">
     <input id="q" type="search" placeholder="Search name or slug…" aria-label="Search">
     <select id="cat" aria-label="Category"><option value="">All categories</option></select>
@@ -89,6 +91,20 @@
 <section id="tab-method" class="tab">
   <h2>How the number is made</h2>
   <div id="methodBody"></div>
+  <h3>What-If refit — recompute the curve in your browser</h3>
+  <div id="whatif">
+    <p>Pick a spec and refit the curve on the same 101 comparables embedded in this page — the refit runs here, in JavaScript, from the data, not from a canned answer. The table shows the refitted coefficients and how the top 10 order moves.</p>
+    <label class="ctl">Spec <select id="wiSpec">
+      <option value="">TVL only (the shipped curve)</option>
+      <option value="age">TVL + log age</option>
+      <option value="chains">TVL + log chains</option>
+      <option value="age,chains">TVL + log age + log chains</option>
+      <option value="growth">TVL + 7-day growth</option>
+      <option value="growth,age">TVL + growth + age</option>
+    </select></label>
+    <button id="wiRun" type="button">Refit in browser</button>
+    <div id="wiOut"></div>
+  </div>
 </section>
 
 <footer><p id="foot"></p></footer>
