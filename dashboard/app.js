@@ -15,29 +15,29 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 $('asOf').textContent = '· DATA ' + meta.as_of;
 $('headline').textContent =
   `${meta.board_rows} pre-token protocols ranked by an implied value fitted from ${model.comps_n} live-token comparables. ` +
-  `Every candidate value term was fitted and tested on four out-of-sample tests — growth, age, chains and category were all tried and dropped, ` +
-  `and so were a Huber fit and a ridge fit on the 3-signal spec, so the curve stays TVL-only, and two noise controls fail as they should — ` +
+  `Four out-of-sample tests tried and dropped growth, age, chains and category, and a Huber fit and a ridge fit on the 3-signal spec too — ` +
+  `the curve stays TVL-only; two noise controls fail as they should: ` +
   `held-out ×${val.heldOutA.medianMiss} / ×${val.heldOutB.medianMiss}, 10-fold ×${val.tenFold.medianMiss}, ` +
   `leave-one-out ×${val.loo.medianMiss}, time-split ×${val.timeSplit.medianMiss}. ` +
-  `Launch odds are age cohorts, tested held-out too: log-loss ${D.oddsValidation.heldLogLoss} vs ${D.oddsValidation.v6HeldLogLoss} for the old category × age odds, AUC ${D.oddsValidation.heldAuc}. ` +
-  `A peer-odds challenger was trialled and lost on all three of log-loss, Brier and AUC. ` +
+  `Launch odds are age cohorts, held-out too: log-loss ${D.oddsValidation.heldLogLoss} vs ${D.oddsValidation.v6HeldLogLoss} for the old category × age odds, AUC ${D.oddsValidation.heldAuc}. ` +
+  `A peer-odds challenger lost on log-loss, Brier and AUC. ` +
   `Bootstrap (200 refits) puts #1 ${rows[0].name} at rank #${rows[0].boot_rank_lo}–#${rows[0].boot_rank_hi}.`;
 $('looBig').textContent = '×' + val.loo.medianMiss;
 $('topBig').textContent = money(rows[0].implied_value_usd);
 $('topCap').textContent = '#1 ' + rows[0].name + ' — implied value';
 $('heroStrip').innerHTML = [
-  ['×' + val.loo.medianMiss, 'curve, leave-one-out blind median miss'],
-  ['AUC ' + D.oddsValidation.heldAuc + ' · Brier ' + D.oddsValidation.heldBrier, 'launch odds, held-out (20 seeds)'],
-  ['#' + rows[0].boot_rank_lo + '–#' + rows[0].boot_rank_hi, 'bootstrap rank range of #1 ' + rows[0].name + ' (200 refits)'],
-  ['7/7', 'local gate self-check'],
+  ['×' + val.loo.medianMiss, 'LOO blind median miss'],
+  ['AUC ' + D.oddsValidation.heldAuc + ' · Brier ' + D.oddsValidation.heldBrier, 'launch odds, held-out'],
+  ['#' + rows[0].boot_rank_lo + '–#' + rows[0].boot_rank_hi, 'bootstrap #1 (200 refits)'],
+  ['7/7', 'local gate check'],
 ].map(([b, s]) => `<div class="hs-cell"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
 $('stats').innerHTML = [
-  [meta.protocols_total, 'protocols in snapshot'],
-  [meta.board_rows, 'pre-token ranked'],
-  [meta.watchlist_total + '/40', 'watchlist covered'],
-  [meta.live_rows, 'live-token comps'],
-  [meta.set_aside_rows, 'set aside, explained'],
-  [model.r2, 'curve R² (honest: low)'],
+  [meta.protocols_total, 'in snapshot'],
+  [meta.board_rows, 'ranked'],
+  [meta.watchlist_total + '/40', 'watchlist'],
+  [meta.live_rows, 'live comps'],
+  [meta.set_aside_rows, 'set aside'],
+  [model.r2, 'curve R², honest'],
 ].map(([b, s]) => `<div class="stat"><b>${b}</b><span>${s}</span></div>`).join('');
 $('formula').textContent = 'log10(market cap) = ' + model.intercept + ' + ' + model.slope +
   ' × log10(TVL)   ·   implied = curve(TVL) × growth × seasoning   ·   expected = implied × launch odds';

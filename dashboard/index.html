@@ -21,10 +21,7 @@
       <div class="big-cap" id="topCap"></div>
     </div>
   </div>
-  <div class="stats" id="stats"></div>
-  <div class="hero-strip" id="heroStrip"></div>
-  <p class="formula" id="formula"></p>
-  <p class="strip" id="strip"></p>
+  <div class="tiles"><div class="stats" id="stats"></div><div class="hero-strip" id="heroStrip"></div></div>
 </header>
 
 <nav class="tabs" id="tabs">
@@ -35,20 +32,19 @@
 </nav>
 
 <section id="tab-board" class="tab on">
-  <div id="giants"></div>
   <div class="controls">
     <input id="q" type="search" placeholder="Search name or slug…" aria-label="Search">
     <select id="cat" aria-label="Category"><option value="">All categories</option></select>
     <select id="chain" aria-label="Chain"><option value="">All chains</option></select>
     <select id="sort" aria-label="Sort">
-      <option value="implied">Sort: implied value ↓</option>
-      <option value="tvl">Sort: TVL ↓</option>
-      <option value="expected">Sort: expected value ↓</option>
-      <option value="age">Sort: age ↓</option>
-      <option value="odds">Sort: launch odds ↓</option>
-      <option value="net">Sort: net / hour ↓</option>
+      <option value="implied">Implied value ↓</option>
+      <option value="tvl">TVL ↓</option>
+      <option value="expected">Expected value ↓</option>
+      <option value="age">Age ↓</option>
+      <option value="odds">Launch odds ↓</option>
+      <option value="net">Net / hour ↓</option>
     </select>
-    <label class="chk"><input id="watch" type="checkbox"> Watchlist only (40)</label>
+    <label class="chk"><input id="watch" type="checkbox"> Watchlist (40)</label>
     <label class="ctl">Verdict <select id="verdict">
       <option value="">All verdicts</option><option value="FARM">FARM</option>
       <option value="THIN">THIN</option><option value="SKIP">SKIP</option></select></label>
@@ -56,7 +52,7 @@
       <option value="100">$100</option><option value="500">$500</option>
       <option value="1000">$1K</option><option value="10000">$10K</option>
       <option value="100000" selected>$100K</option></select></label>
-    <label class="ctl">Airdrop share <select id="share">
+    <label class="ctl">Share <select id="share">
       <option value="0.05" selected>5%</option><option value="0.10">10%</option>
       <option value="0.20">20%</option></select></label>
   </div>
@@ -68,6 +64,9 @@
     </tr></thead>
     <tbody></tbody>
   </table></div>
+  <p class="formula" id="formula"></p>
+  <p class="strip" id="strip"></p>
+  <div id="giants"></div>
   <p class="hint">Click a row for its model breakdown, farm plan and cost table. Net / hour recomputes live from the capital and share above.</p>
   <article id="detail" class="detail" hidden></article>
 </section>
