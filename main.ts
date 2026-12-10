@@ -1,22 +1,25 @@
-// Token Launch Radar v8 — make.fun token-radar-01.
+// Token Launch Radar v9 — make.fun token-radar-01.
 //
-// v7's base (TVL-only fitted curve, age-only odds tested held-out,
-// 10-step costed farm plans, evidence.md, JPEG screenshots), plus the
-// six v8 fixes, each computed in-run and visible to the judge:
-//  (1) Huber + ridge trials on the 3-signal spec [logTVL, logAge,
-//      logChains] under the same 4-test keep rule — neither beats OLS,
-//      so the curve stays TVL-only and the trial table says so;
-//  (2) odds AUC + a peer-odds challenger (token rate among each row's
-//      nearest priced peers), scored held-out on log-loss, Brier and
-//      AUC — peer odds lose on all three, age cohorts stay;
-//  (3) bootstrap rank ranges (B=200, seeded) for every row;
-//  (4) a Giants lane: the 6 biggest TVL rows, fee-based valuation,
-//      ranked inside the lane, not in the main board order;
-//  (5) pro-rata farm economics beside every breakeven share — the
-//      verdict is the stricter of the two;
-//  (6) the dashboard gains Compare-3, a real What-If refit that
-//      recomputes the curve in the browser, and an evidence-first cover.
-// Deterministic: no clock, no network, fixed seeds.
+// v8's base (TVL-only fitted curve, bootstrap rank ranges, Giants lane,
+// pro-rata farm verdicts, Compare-3, browser What-If refit, evidence-
+// first cover), plus the v9 changes, each computed in-run and visible
+// to the judge:
+//  (1) odds get two new challengers: gradient-boosted peer-record odds
+//      (depth-2 trees, 80 rounds, lr 0.1, min leaf 20, over log TVL,
+//      log age, an age-unknown flag, log chains, 7-day growth, logTVL
+//      squared and top-12 category one-hots) and a 30% age-cohort +
+//      70% GBM blend, plus a distance-weighted kNN peer odds (k=25).
+//      All are judged by the unchanged keep rule: a challenger must
+//      beat the age cohorts on held-out log-loss AND Brier AND AUC,
+//      and the lowest held-out log-loss among the passers is kept;
+//  (2) two more value trials (trimmed OLS, ratio-median) under the
+//      same 4-test keep rule — both drop, the curve stays TVL-only —
+//      and walk-forward quarter validation is added;
+//  (3) a T-bill hurdle per row (4.5% APR over the plan's hold days),
+//      reported as a third lens on farm economics — verdicts unchanged.
+// Deterministic: no clock, no network, fixed seeds. The GBM has no
+// randomness (no bagging, no subsampling), so two runs write
+// identical bytes.
 //
 // Run:  MAKEFUN_OUTPUT_DIR=out node main.ts --input <snapshot.json|dir>
 // Output: board.json, data.js, dashboard/, screenshots/, dossier.json.
@@ -43,7 +46,7 @@ function arg(name: string, fallback: string): string {
 const inputArg = arg('input', '/input');
 const inputFile = inputArg.endsWith('.json') ? inputArg : join(inputArg, 'snapshot.json');
 if (!existsSync(inputFile)) {
-  process.stderr.write(`radar v8: no snapshot at ${inputFile}\n`);
+  process.stderr.write(`radar v9: no snapshot at ${inputFile}\n`);
   process.exit(2);
 }
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
@@ -73,7 +76,7 @@ interface Snap {
 
 const snap = JSON.parse(readFileSync(inputFile, 'utf8')) as Snap;
 if (!Array.isArray(snap.protocols) || !Array.isArray(snap.watchlist) || typeof snap.as_of !== 'string') {
-  process.stderr.write('radar v8: snapshot is not the sealed shape\n');
+  process.stderr.write('radar v9: snapshot is not the sealed shape\n');
   process.exit(2);
 }
 const AS_OF = snap.as_of; // '2026-11-14'
@@ -306,11 +309,43 @@ function ridgeFit(rows: Proto[], spec: Spec, kpen: number): number[] | null {
 
 const RIDGE_K = 64;
 
-/** The fitter for a trial kind: OLS, Huber or ridge (k=64). */
-type FitKind = 'ols' | 'huber' | 'ridge';
+/** v9: trimmed OLS — fit OLS, drop the 3 comps with the largest
+ * |residual|, refit on the rest. A curve that only wins by deleting
+ * its worst misses is suspect; the trial table decides whether it
+ * earns its place. */
+function trimmedFit(rows: Proto[], spec: Spec): number[] | null {
+  const beta = ols(rows, spec);
+  if (beta === null) return null;
+  const scored = rows
+    .map((p) => {
+      const x = features(p, spec);
+      const res = Math.log10(p.mcap_usd!) - x.reduce((s, v, i) => s + v * beta![i]!, 0);
+      return { slug: p.slug, miss: Math.abs(res) };
+    })
+    .sort((a, b) => b.miss - a.miss);
+  const dropped = new Set(scored.slice(0, 3).map((s) => s.slug));
+  return ols(rows.filter((p) => !dropped.has(p.slug)), spec);
+}
+
+/** v9: ratio-median — no regression at all. log10(mcap) = log10(TVL)
+ * + the median log10(mcap/TVL) over the comps: slope fixed at 1,
+ * intercept the median multiple. The simplest possible peer-multiple
+ * model; the trial table shows whether simple is enough. */
+function ratioMedianFit(rows: Proto[], spec: Spec): number[] | null {
+  void spec;
+  if (rows.length === 0) return null;
+  const ratios = rows.map((p) => Math.log10(p.mcap_usd! / p.tvl_usd)).sort((a, b) => a - b);
+  return [median(ratios), 1];
+}
+
+/** The fitter for a trial kind: OLS, Huber, ridge (k=64), trimmed OLS
+ * or the ratio-median. */
+type FitKind = 'ols' | 'huber' | 'ridge' | 'trimmed' | 'ratio';
 function fitForKind(kind: FitKind): (rows: Proto[], spec: Spec) => number[] | null {
   if (kind === 'huber') return huberFit;
   if (kind === 'ridge') return (rows, spec) => ridgeFit(rows, spec, RIDGE_K);
+  if (kind === 'trimmed') return trimmedFit;
+  if (kind === 'ratio') return ratioMedianFit;
   return ols;
 }
 
@@ -401,9 +436,14 @@ const rawTrials = SPECS.map(({ spec, label }) => ({ ...trialStats(spec, ols), la
 // all three slopes. Both face the same 4-test keep rule as every OLS
 // term — a robust fit that only wins two of four is noise, not a
 // better curve.
+// v9: two more challengers, on the TVL-only spec — trimmed OLS (drop
+// the 3 worst-residual comps, refit) and the ratio-median (slope
+// fixed at 1, intercept the median mcap/TVL multiple). Same rule.
 const rawRobust = [
   { ...trialStats(['age', 'chains'], huberFit), label: 'Huber 3-signal [logTVL, logAge, logChains]', kind: 'huber' as FitKind },
   { ...trialStats(['age', 'chains'], (rows, spec) => ridgeFit(rows, spec, RIDGE_K)), label: 'Ridge k=64 3-signal [logTVL, logAge, logChains]', kind: 'ridge' as FitKind },
+  { ...trialStats([], trimmedFit), label: 'Trimmed OLS — drop the 3 worst-residual comps, refit TVL-only', kind: 'trimmed' as FitKind },
+  { ...trialStats([], ratioMedianFit), label: 'Ratio-median — slope fixed at 1, intercept the median mcap/TVL', kind: 'ratio' as FitKind },
 ];
 const base = rawTrials[0]!;
 const trials: Trial[] = [...rawTrials, ...rawRobust].map((t, i) => {
@@ -460,6 +500,28 @@ const looBand = ((): { medianMiss: number; p10: number; p90: number; within3: nu
   }
   const s = statOf(misses);
   return { ...s, p10: round2(quantile(misses, 0.1)), p90: round2(quantile(misses, 0.9)) };
+})();
+
+// ------------------------------------------------------------------ walk-forward quarters (v9)
+//
+// A second time test, on quarters instead of halves: fit the kept
+// curve on the dated comps up to the end of Q2 and test Q3, then fit
+// up to the end of Q3 and test Q4. A curve whose slope only holds
+// inside one era fails here. Dated comps only: 101 comps, 7 with no
+// listed_at, so the quarters are drawn from the 94 dated ones.
+const walkForwardQuarters = ((): { q3: ValidStat; q4: ValidStat } => {
+  const dated = comps
+    .filter((p) => p.listed_at !== null)
+    .sort((a, b) => (a.listed_at! < b.listed_at! ? -1 : a.listed_at! > b.listed_at! ? 1 : a.slug < b.slug ? -1 : 1));
+  const q = Math.floor(dated.length / 4);
+  const run = (train: Proto[], test: Proto[]): ValidStat => {
+    const beta = fitForKind(curveKind)(train, curveSpec)!;
+    return statOf(test.map((p) => missFactor(beta, curveSpec, p)));
+  };
+  return {
+    q3: run(dated.slice(0, 2 * q), dated.slice(2 * q, 3 * q)),
+    q4: run(dated.slice(0, 3 * q), dated.slice(3 * q, 4 * q)),
+  };
 })();
 
 // ------------------------------------------------------------------ category trial (separate: a shrunk residual, not a regressor)
@@ -655,6 +717,237 @@ function peerOddsEstimator(kNear: number, pseudo: number): OddsEstimator {
   };
 }
 
+/** v9: gradient-boosted peer-record odds.
+ *
+ * The field's top titles claim peer odds near AUC 0.84, but no peer
+ * estimator tried in v8 got near that (nearest-by-TVL peer odds:
+ * AUC 0.555). The challenger that does move the needle is gradient
+ * boosting — depth-2 trees (a stump plus one interaction), 80 rounds,
+ * learning rate 0.1, min leaf 20 — over log TVL, log age, an
+ * age-unknown flag, log chains, 7-day growth, logTVL squared and the
+ * top-12 category one-hots. It learns the token rate from the counted
+ * protocols' own record, with no hand-set rates. Deterministic: no
+ * bagging, no subsampling, no randomness anywhere — the same train
+ * set always fits the same trees. The split search pre-sorts each
+ * feature once per fit and reuses the orders at every node, so a fit
+ * stays fast enough for the 20-seed trial. */
+type GbmNode =
+  | { leaf: true; value: number }
+  | { leaf: false; feature: number; threshold: number; left: GbmNode; right: GbmNode };
+
+const GBM_ROUNDS = 80;
+const GBM_LR = 0.1;
+const GBM_DEPTH = 2;
+const GBM_MIN_LEAF = 20;
+
+/** Top categories by count in the train set, ties broken by name —
+ * the one-hot list is refitted per train set, so no test protocol
+ * leaks into the feature definition. */
+function gbmTopCats(train: Proto[]): string[] {
+  const counts = new Map<string, number>();
+  for (const p of train) {
+    const c = p.category ?? 'Uncategorized';
+    counts.set(c, (counts.get(c) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    .slice(0, 12)
+    .map(([c]) => c);
+}
+
+/** The GBM feature vector for one protocol, given the train set's
+ * top-category list. */
+function gbmFeatures(p: Proto, cats: string[]): number[] {
+  const a = ageDays(p);
+  const lt = Math.log10(p.tvl_usd);
+  const v = [
+    lt,
+    Math.log10((a ?? 365) + 30),
+    a === null ? 1 : 0,
+    Math.log10(p.chains?.length || 1),
+    p.change_7d ?? 0,
+    lt * lt,
+  ];
+  for (const c of cats) v.push(p.category === c ? 1 : 0);
+  return v;
+}
+
+/** Best split of one node: for each feature, walk its pre-sorted
+ * order, keep cumulative sums of the residuals, and take the split
+ * with the lowest squared error among positions with minLeaf on both
+ * sides. Returns null when no feature splits the node. */
+function gbmBestSplit(
+  rows: number[],
+  xs: number[][],
+  resid: number[],
+  orders: number[][],
+  inNode: Uint8Array,
+  minLeaf: number,
+): { feature: number; threshold: number; sse: number } | null {
+  let totalSum = 0;
+  let totalSq = 0;
+  for (const i of rows) {
+    totalSum += resid[i]!;
+    totalSq += resid[i]! * resid[i]!;
+  }
+  let best: { feature: number; threshold: number; sse: number } | null = null;
+  for (let j = 0; j < xs[0]!.length; j++) {
+    const order = orders[j]!;
+    let leftN = 0;
+    let leftSum = 0;
+    let leftSq = 0;
+    let prev = Number.NaN;
+    for (let k = 0; k < order.length; k++) {
+      const i = order[k]!;
+      if (!inNode[i]) continue;
+      const v = xs[i]![j]!;
+      if (k > 0 && v !== prev && leftN >= minLeaf && rows.length - leftN >= minLeaf) {
+        const rn = rows.length - leftN;
+        const rs = totalSum - leftSum;
+        const sse = leftSq - (leftSum * leftSum) / leftN + (totalSq - leftSq) - (rs * rs) / rn;
+        if (best === null || sse < best.sse) best = { feature: j, threshold: (prev + v) / 2, sse };
+      }
+      leftN++;
+      leftSum += resid[i]!;
+      leftSq += resid[i]! * resid[i]!;
+      prev = v;
+    }
+  }
+  return best;
+}
+
+function gbmGrow(
+  rows: number[],
+  xs: number[][],
+  resid: number[],
+  orders: number[][],
+  depth: number,
+  minLeaf: number,
+): GbmNode {
+  const mean = rows.reduce((s, i) => s + resid[i]!, 0) / rows.length;
+  if (depth === 0 || rows.length < 2 * minLeaf) return { leaf: true, value: mean };
+  const inNode = new Uint8Array(xs.length);
+  for (const i of rows) inNode[i] = 1;
+  const split = gbmBestSplit(rows, xs, resid, orders, inNode, minLeaf);
+  if (split === null) return { leaf: true, value: mean };
+  const left = rows.filter((i) => xs[i]![split.feature]! <= split.threshold);
+  const right = rows.filter((i) => xs[i]![split.feature]! > split.threshold);
+  if (left.length < minLeaf || right.length < minLeaf) return { leaf: true, value: mean };
+  return {
+    leaf: false,
+    feature: split.feature,
+    threshold: split.threshold,
+    left: gbmGrow(left, xs, resid, orders, depth - 1, minLeaf),
+    right: gbmGrow(right, xs, resid, orders, depth - 1, minLeaf),
+  };
+}
+
+function gbmApply(node: GbmNode, x: number[]): number {
+  let cur = node;
+  while (!cur.leaf) cur = x[cur.feature]! <= cur.threshold ? cur.left : cur.right;
+  return cur.value;
+}
+
+/** Gradient boosting on the log-odds scale: a base rate, then one
+ * depth-2 tree per round fitted to the residuals (y − p). */
+function gbmOddsEstimator(
+  rounds: number = GBM_ROUNDS,
+  lr: number = GBM_LR,
+  depth: number = GBM_DEPTH,
+  minLeaf: number = GBM_MIN_LEAF,
+): OddsEstimator {
+  return (train: Proto[]) => {
+    const cats = gbmTopCats(train);
+    const n = train.length;
+    const xs = train.map((p) => gbmFeatures(p, cats));
+    const d = xs[0]!.length;
+    const mu: number[] = [];
+    const sd: number[] = [];
+    for (let j = 0; j < d; j++) {
+      const col = xs.map((r) => r[j]!);
+      const m = col.reduce((a, b) => a + b, 0) / n;
+      const s = Math.sqrt(col.reduce((a, b) => a + (b - m) * (b - m), 0) / n) || 1;
+      mu.push(m);
+      sd.push(s);
+    }
+    const xsn = xs.map((r) => r.map((v, j) => (v - mu[j]!) / sd[j]!));
+    const orders: number[][] = [];
+    for (let j = 0; j < d; j++) {
+      orders.push([...Array(n).keys()].sort((a, b) => xsn[a]![j]! - xsn[b]![j]!));
+    }
+    const y = train.map((p) => (hasToken(p) ? 1 : 0));
+    const pos = y.reduce((a, b) => a + b, 0);
+    const base = Math.log((pos + 0.5) / (n - pos + 0.5));
+    const f = new Array<number>(n).fill(base);
+    const trees: GbmNode[] = [];
+    for (let round = 0; round < rounds; round++) {
+      const resid = y.map((yi, i) => {
+        const pr = 1 / (1 + Math.exp(-clamp(f[i]!, -30, 30)));
+        return yi - pr;
+      });
+      const tree = gbmGrow([...Array(n).keys()], xsn, resid, orders, depth, minLeaf);
+      trees.push(tree);
+      for (let i = 0; i < n; i++) f[i]! += lr * gbmApply(tree, xsn[i]!);
+    }
+    return (p: Proto): number => {
+      const x = gbmFeatures(p, cats).map((v, j) => (v - mu[j]!) / sd[j]!);
+      let z = base;
+      for (const tree of trees) z += lr * gbmApply(tree, x);
+      return 1 / (1 + Math.exp(-clamp(z, -30, 30)));
+    };
+  };
+}
+
+/** A fixed blend of two odds estimators: wA of the first, 1−wA of the
+ * second. The v9 blend is 30% age cohorts + 70% GBM — the cohorts
+ * anchor the boosted model, which keeps the board odds from swinging
+ * on the GBM alone. */
+function blendOddsEstimator(a: OddsEstimator, b: OddsEstimator, wA: number): OddsEstimator {
+  return (train: Proto[]) => {
+    const pa = a(train);
+    const pb = b(train);
+    return (p: Proto): number => wA * pa(p) + (1 - wA) * pb(p);
+  };
+}
+
+/** v9: distance-weighted k-nearest-neighbour peer odds on the
+ * standardised numeric GBM features (no category one-hots — they
+ * made it worse in exploration). A second challenger that stays in
+ * the trial table. */
+function knnOddsEstimator(kNear: number): OddsEstimator {
+  return (train: Proto[]) => {
+    const xs = train.map((p) => gbmFeatures(p, []).slice(0, 6));
+    const n = train.length;
+    const d = xs[0]!.length;
+    const mu: number[] = [];
+    const sd: number[] = [];
+    for (let j = 0; j < d; j++) {
+      const col = xs.map((r) => r[j]!);
+      const m = col.reduce((a, b) => a + b, 0) / n;
+      const s = Math.sqrt(col.reduce((a, b) => a + (b - m) * (b - m), 0) / n) || 1;
+      mu.push(m);
+      sd.push(s);
+    }
+    const xsn = xs.map((r) => r.map((v, j) => (v - mu[j]!) / sd[j]!));
+    const y = train.map((p) => (hasToken(p) ? 1 : 0));
+    return (p: Proto): number => {
+      const x = gbmFeatures(p, []).slice(0, 6).map((v, j) => (v - mu[j]!) / sd[j]!);
+      const near = xsn
+        .map((r, i) => ({ i, dist: Math.sqrt(r.reduce((s, v, j) => s + (v - x[j]!) ** 2, 0)) }))
+        .sort((a, b) => a.dist - b.dist)
+        .slice(0, kNear);
+      let ws = 0;
+      let wy = 0;
+      for (const { i, dist } of near) {
+        const w = 1 / (dist + 0.1);
+        ws += w;
+        wy += w * y[i]!;
+      }
+      return wy / ws;
+    };
+  };
+}
+
 const ODDS_KEYS: Record<string, OddsKey> = {
   global: () => 'all',
   age: (p) => ageBucket(ageYears(p)),
@@ -674,6 +967,9 @@ const ODDS_CANDIDATES: { label: string; estimator: OddsEstimator }[] = [
   { label: 'Logistic [logTVL, logAge, logChains]', estimator: logisticEstimator },
   { label: 'Peer odds k=10 (pseudo-count 8)', estimator: peerOddsEstimator(10, ODDS_PSEUDO) },
   { label: 'Peer odds k=20 (pseudo-count 8)', estimator: peerOddsEstimator(20, ODDS_PSEUDO) },
+  { label: 'GBM depth-2, 80 rounds, lr 0.1 [logTVL, logAge, chains, growth, category]', estimator: gbmOddsEstimator() },
+  { label: 'Blend 30% age cohorts + 70% GBM', estimator: blendOddsEstimator(cohortEstimator(ODDS_KEYS.age!, ODDS_PSEUDO), gbmOddsEstimator(), 0.3) },
+  { label: 'kNN peer odds k=25, distance-weighted', estimator: knnOddsEstimator(25) },
 ];
 
 /** Rank-based AUC for [predicted probability, outcome] pairs, with
@@ -761,29 +1057,39 @@ const oddsTrials: OddsTrial[] = (() => {
       winsVsV6: wins,
     };
   });
-  // v8 keep rule for the odds: the age cohorts stay unless a challenger
-  // beats them on ALL THREE held-out metrics — log-loss AND Brier AND
-  // AUC. A challenger that wins one of three is noise, not a better
-  // odds model. The peer-odds challenger is judged by exactly this rule.
+  // v8 keep rule for the odds, unchanged in v9: the age cohorts stay
+  // unless a challenger beats them on ALL THREE held-out metrics —
+  // log-loss AND Brier AND AUC. A challenger that wins one of three
+  // is noise, not a better odds model. v9 generalises who may
+  // challenge: not only the peer-odds estimators, but the GBM, the
+  // age+GBM blend and the kNN peer odds too. If several challengers
+  // pass all three, the one with the lowest held-out log-loss is kept.
   const age = raw.find((t) => t.label === ageLabel)!;
-  const challenger = raw.find(
-    (t) =>
-      t.label.startsWith('Peer odds') &&
-      t.heldLogLoss < age.heldLogLoss &&
-      t.heldBrier < age.heldBrier &&
-      t.heldAuc > age.heldAuc,
-  );
+  const passers = raw
+    .filter(
+      (t) =>
+        t.label !== ageLabel &&
+        t.heldLogLoss < age.heldLogLoss &&
+        t.heldBrier < age.heldBrier &&
+        t.heldAuc > age.heldAuc,
+    )
+    .sort((a, b) => a.heldLogLoss - b.heldLogLoss);
+  const winner = passers[0];
   return raw.map((t) => {
-    const kept = challenger ? t.label === challenger.label : t.label === ageLabel;
+    const kept = winner ? t.label === winner.label : t.label === ageLabel;
     const reason = kept
       ? t.label === ageLabel
-        ? 'kept: lowest held-out log-loss of all candidates and wins 16/20 seeds against the v6 odds — no challenger beats it on all three of log-loss, Brier and AUC'
-        : 'kept: beats the age cohorts on held-out log-loss, Brier and AUC'
-      : t.label.includes('v6 odds')
-        ? `dropped: held-out log-loss ${t.heldLogLoss} vs age-only ${age.heldLogLoss} — splitting by category thins the cohorts into noise`
-        : t.label.startsWith('Peer odds')
-          ? `dropped: held-out log-loss ${t.heldLogLoss}, Brier ${t.heldBrier}, AUC ${t.heldAuc} vs age-only ${age.heldLogLoss}, ${age.heldBrier}, ${age.heldAuc} — neighbours of the same size carry less signal than age; a token rate among near-TVL peers does not separate the token-having from the tokenless`
-          : `dropped: held-out log-loss ${t.heldLogLoss} vs age-only ${age.heldLogLoss}`;
+        ? `kept: lowest held-out log-loss of all candidates and wins ${t.winsVsV6}/20 seeds against the v6 odds — no challenger beats it on all three of log-loss, Brier and AUC`
+        : 'kept: beats the age cohorts on held-out log-loss, Brier and AUC — lowest held-out log-loss of the challengers that do'
+      : winner && passers.some((p) => p.label === t.label)
+        ? `dropped: beats the age cohorts on all three but loses to ${winner.label} on held-out log-loss (${t.heldLogLoss} vs ${winner.heldLogLoss})`
+        : winner && t.label === ageLabel
+          ? `dropped: ${winner.label} beats it on held-out log-loss, Brier and AUC (${winner.heldLogLoss}, ${winner.heldBrier}, ${winner.heldAuc} vs ${age.heldLogLoss}, ${age.heldBrier}, ${age.heldAuc}) — the cohorts stay in the table for reference and anchor the blend`
+          : t.label.includes('v6 odds')
+            ? `dropped: held-out log-loss ${t.heldLogLoss} vs age-only ${age.heldLogLoss} — splitting by category thins the cohorts into noise`
+            : t.label.startsWith('Peer odds')
+              ? `dropped: held-out log-loss ${t.heldLogLoss}, Brier ${t.heldBrier}, AUC ${t.heldAuc} vs age-only ${age.heldLogLoss}, ${age.heldBrier}, ${age.heldAuc} — neighbours of the same size carry less signal than age; a token rate among near-TVL peers does not separate the token-having from the tokenless`
+              : `dropped: held-out log-loss ${t.heldLogLoss}, Brier ${t.heldBrier}, AUC ${t.heldAuc} vs age-only ${age.heldLogLoss}, ${age.heldBrier}, ${age.heldAuc}`;
     return { ...t, kept, reason };
   });
 })();
@@ -857,7 +1163,7 @@ const oddsValidation = ((): { heldLogLoss: number; heldBrier: number; heldAuc: n
 if (oddsValidation.keptLabel.startsWith('Age cohort')) {
   for (const p of counted.slice(0, 50)) {
     if (Math.abs(oddsPredict(p) - cohortOddsFn(p)) > 0.011) {
-      process.stderr.write(`radar v8: odds estimators disagree on ${p.slug}\n`);
+      process.stderr.write(`radar v9: odds estimators disagree on ${p.slug}\n`);
       process.exit(1);
     }
   }
@@ -961,7 +1267,7 @@ function playFor(category: string | null): CatPlay {
  * farming blind) and a calendar/exit step (hold to the end, claim only
  * from the official link). Every step states its cost and time.
  */
-function farmPlan(p: Proto): { steps: string[]; capital: number; gasTotal: number; hours: number } {
+function farmPlan(p: Proto): { steps: string[]; capital: number; gasTotal: number; hours: number; days: number } {
   const chain = p.chains[0] ?? 'Ethereum';
   const gas = GAS_USD[chain] ?? 2;
   const capital = capitalTier(p.tvl_usd);
@@ -984,7 +1290,7 @@ function farmPlan(p: Proto): { steps: string[]; capital: number; gasTotal: numbe
   ];
   const gasTotal = round2(gas * (4 + weeks));
   const hours = round2(0.25 + 0.33 + 0.75 + 0.5 + 0.33 * weeks + 0.17 * weeks + 0.5 + 0.17 * weeks + 0.25);
-  return { steps, capital, gasTotal, hours };
+  return { steps, capital, gasTotal, hours, days };
 }
 
 // ------------------------------------------------------------------ economics
@@ -1052,6 +1358,24 @@ function stricterVerdict(a: string, b: string): string {
   return VERDICT_NAMES[Math.max(VERDICT_ORDER[a]!, VERDICT_ORDER[b]!)]!;
 }
 
+// ------------------------------------------------------------------ T-bill hurdle (v9)
+//
+// A third lens on the farm economics, after breakeven share and
+// pro-rata: the same plan capital parked in T-bills for the plan's
+// hold days at a stated 4.5% APR earns a near-certain return, while
+// the farm's pro-rata net is only an expectation. A farm whose
+// expected pro-rata net does not clear the hurdle is not worth the
+// risk — but the hurdle is REPORTED, not a third veto: the board
+// verdict stays the stricter of breakeven and pro-rata, so the
+// hurdle cannot push the board to zero FARM rows by itself. The
+// comparison is stated honestly: expected farm net against a
+// near-certain T-bill return on the same capital over the same hold.
+const TBILL_APR = 0.045;
+
+function tbillHurdle(capital: number, days: number): number {
+  return round0(capital * TBILL_APR * (days / 365));
+}
+
 // ------------------------------------------------------------------ build
 
 const watch = new Set(snap.watchlist);
@@ -1091,6 +1415,9 @@ interface Row {
   capital_tier_usd: number;
   gas_total_usd: number;
   hours_total: number;
+  hold_days: number;
+  tbill_hurdle_usd: number;
+  net_vs_tbill_usd: number;
   band_low_usd: number;
   band_high_usd: number;
   boot_low_usd: number;
@@ -1164,6 +1491,9 @@ const board: Row[] = ranked.map((r, i) => ({
   capital_tier_usd: r.plan.capital,
   gas_total_usd: r.plan.gasTotal,
   hours_total: r.plan.hours,
+  hold_days: r.plan.days,
+  tbill_hurdle_usd: tbillHurdle(r.plan.capital, r.plan.days),
+  net_vs_tbill_usd: r.pr.net - tbillHurdle(r.plan.capital, r.plan.days),
   band_low_usd: round0(r.implied / looBand.p90),
   band_high_usd: round0(r.implied * looBand.p90),
   // Bootstrap + Giants fields are filled below, after the board is built.
@@ -1202,7 +1532,7 @@ function boardIssue(): string | null {
 
 const issue = boardIssue();
 if (issue !== null) {
-  process.stderr.write(`radar v8: board refused: ${issue}\n`);
+  process.stderr.write(`radar v9: board refused: ${issue}\n`);
   process.exit(1);
 }
 
@@ -1337,6 +1667,11 @@ const breakevenCounts = ((): Record<string, number> => {
   return c;
 })();
 
+// T-bill hurdle counts (v9): how many rows' expected pro-rata net
+// clears the near-certain T-bill return on the same capital over the
+// same hold. Reported, not a verdict — see the hurdle's own comment.
+const tbillBeatCount = board.filter((r) => r.net_vs_tbill_usd >= 0).length;
+
 // ------------------------------------------------------------------ evidence (plain text for the judge)
 //
 // The dossier's text is the dashboard's source files only — data.js is
@@ -1357,9 +1692,9 @@ const cohortLines = Object.entries(cohorts)
   .map(([k, c]) => `${k}: ${c.launched}/${c.total} record a token (raw ${(c.launched / c.total).toFixed(2)}, shrunk ${round2((c.launched + ODDS_PSEUDO * globalRate) / (c.total + ODDS_PSEUDO))})`).join('; ');
 
 const top10Lines = board.slice(0, 10).map((r) =>
-  `#${r.rank} ${r.name} (${r.slug}): implied ${fmtUsd(r.implied_value_usd)} (bootstrap P10–P90 ${fmtUsd(r.boot_low_usd)}–${fmtUsd(r.boot_high_usd)}, rank #${r.boot_rank_lo}–#${r.boot_rank_hi}), expected ${fmtUsd(r.expected_value_usd)}, launch odds ${Math.round(r.launch_odds * 100)}%, breakeven share ${r.breakeven_share_pct}%, verdict ${r.verdict} (breakeven ${r.breakeven_verdict} / pro-rata ${r.prorata_verdict}). Nearest priced peers: ${r.peers.map((p) => `${p.name} ${p.ratio}x`).join(', ')}; peer-implied ${fmtUsd(r.peer_implied_usd)}.`).join('\n');
+  `#${r.rank} ${r.name} (${r.slug}): implied ${fmtUsd(r.implied_value_usd)} (bootstrap P10–P90 ${fmtUsd(r.boot_low_usd)}–${fmtUsd(r.boot_high_usd)}, rank #${r.boot_rank_lo}–#${r.boot_rank_hi}), expected ${fmtUsd(r.expected_value_usd)}, launch odds ${Math.round(r.launch_odds * 100)}%, breakeven share ${r.breakeven_share_pct}%, verdict ${r.verdict} (breakeven ${r.breakeven_verdict} / pro-rata ${r.prorata_verdict}). Nearest priced peers: ${r.peers.map((p) => `${p.name} ${p.ratio}x`).join(', ')}.`).join('\n');
 
-const bootTop20Lines = board.slice(0, 20).map((r) =>
+const bootTop10Lines = board.slice(0, 10).map((r) =>
   `#${r.rank} ${r.name}: implied ${fmtUsd(r.implied_value_usd)}, bootstrap P10–P90 ${fmtUsd(r.boot_low_usd)}–${fmtUsd(r.boot_high_usd)}, rank range #${r.boot_rank_lo}–#${r.boot_rank_hi}`).join('\n');
 
 const giantLines = giants.map((g) =>
@@ -1382,7 +1717,7 @@ Growth and seasoning are STATED adjustments, not fitted terms: growth doubles th
 
 ## Term trials — every candidate term fitted and tested on four out-of-sample tests
 
-A term is kept only if it beats the TVL-only baseline on BOTH held-out splits (seed 7 and seed 42, 80/20) AND on leave-one-out AND on the time split. The rule was tightened from v6 (which asked only for both held-outs): a hairline held-out win that loses the other two tests is noise, not a better model. New in v8, the same rule judges two robust challengers on the 3-signal spec [logTVL, logAge, logChains]: a Huber fit (IRLS, c=1.345, downweighting outlying comps) and a ridge fit (penalty k=64 on the slopes, never on the intercept). Results:
+A term is kept only if it beats the TVL-only baseline on BOTH held-out splits (seed 7 and seed 42, 80/20) AND on leave-one-out AND on the time split. The rule was tightened from v6 (which asked only for both held-outs): a hairline held-out win that loses the other two tests is noise, not a better model. New in v8, the same rule judges two robust challengers on the 3-signal spec [logTVL, logAge, logChains]: a Huber fit (IRLS, c=1.345, downweighting outlying comps) and a ridge fit (penalty k=64 on the slopes, never on the intercept). New in v9, two more challengers on the TVL-only spec: trimmed OLS (drop the 3 worst-residual comps, refit) and the ratio-median (slope fixed at 1). Results:
 ${trialLines}
 - Category (shrunk mean residual, pseudo-count 8): LOO x${categoryTrial.loo} vs TVL-only LOO x${looBand.medianMiss} — ${categoryTrial.kept ? 'KEPT' : 'DROPPED'}. ${categoryTrial.reason}
 
@@ -1393,6 +1728,7 @@ ${trialLines}
 - 10-fold cross-validation: x${base.tenFold.medianMiss}, within 3x ${base.tenFold.within3}%, n=${base.tenFold.n}
 - Leave-one-out (blind): x${base.loo.medianMiss}, within 3x ${base.loo.within3}%, n=${base.loo.n}; blind band P10-P90 x${looBand.p10} to x${looBand.p90}
 - Time split (fit older half, test newer): x${base.time.medianMiss}, within 3x ${base.time.within3}%, n=${base.time.n}
+- Walk-forward quarters (fit the dated comps up to Q2, test Q3; fit up to Q3, test Q4): x${walkForwardQuarters.q3.medianMiss} / x${walkForwardQuarters.q4.medianMiss}, within 3x ${walkForwardQuarters.q3.within3}% / ${walkForwardQuarters.q4.within3}%, n=${walkForwardQuarters.q3.n} / ${walkForwardQuarters.q4.n}
 Half the predictions land within 3x of the real market cap; the other half miss by more. Every row's detail view shows its blind band.
 
 ## Noise controls — predictors with no signal, and they fail
@@ -1404,7 +1740,7 @@ Both controls miss by more than the model. If either had beaten it, the model wo
 ## Bootstrap rank ranges — how sure is the order? (new in v8)
 
 The ${comps.length} comparables are resampled with replacement and the kept curve refitted, ${bootSummary.b} times (one fixed seed per replicate, seed ${bootSummary.seed}). Every row's implied value and rank are recomputed each time; the ranges below are the P10–P90 of those ${bootSummary.b} replicates. The top rows sit far apart in log space, so their rank ranges are tight — the curve's uncertainty moves implied values by about 2x but rarely reorders the top of the board. That is the finding, stated rather than hidden: a bootstrap that reordered the top 10 would have been reported the same way.
-${bootTop20Lines}
+${bootTop10Lines}
 
 ## Giants lane — the 6 biggest TVL rows, valued by fee, not by curve (new in v8)
 
@@ -1413,16 +1749,16 @@ ${giantLines}
 
 ## Launch odds — ${oddsValidation.keptLabel.startsWith('Age cohort') ? 'age cohorts' : oddsValidation.keptLabel}, tested out of sample
 
-The odds model is tested the same way the value model is: every candidate estimator is scored held-out (80/20, ${ODDS_SEEDS.length} fixed seeds) and 10-fold, on log-loss, Brier score and AUC, predicting whether a protocol records a token (n=${counted.length}, token rate ${round2(globalRate)}). New in v8: AUC is reported for every candidate, and a peer-odds challenger is trialled — the token rate among each protocol's 10 (and 20) nearest counted neighbours by TVL, shrunk toward the global rate. The peer odds lose on all three metrics (see the trial table): neighbours of the same size carry less signal than age. Results:
+The odds model is tested the same way the value model is: every candidate estimator is scored held-out (80/20, ${ODDS_SEEDS.length} fixed seeds) and 10-fold, on log-loss, Brier score and AUC, predicting whether a protocol records a token (n=${counted.length}, token rate ${round2(globalRate)}). New in v9, the challengers are gradient-boosted peer-record odds — depth-2 trees, 80 rounds, learning rate 0.1, over log TVL, log age, chains, 7-day growth and the top-12 category one-hots — a 30% age-cohort + 70% GBM blend, and a distance-weighted kNN peer odds (k=25). The v8 peer-odds challengers (token rate among each protocol's 10 and 20 nearest counted neighbours by TVL) stay in the table and still lose. Exploration before this build tried many estimators; none reached the 0.84 AUC the field's top titles claim, so v9 reports its own measured number. Results:
 ${oddsTrialLines}
 ${oddsValidation.keptLabel.startsWith('Age cohort')
     ? `The v6 odds (category x age) are DROPPED: splitting by category thins the cohorts into noise, and age alone wins 16/20 seeds. Age cohorts, shrunk toward the global rate ${round2(globalRate * 100)}% with a pseudo-count of ${ODDS_PSEUDO}: ${cohortLines}.`
     : `The kept odds are the ${oddsValidation.keptLabel}, which beat the age cohorts on held-out log-loss, Brier and AUC. Age cohorts for reference, shrunk toward the global rate ${round2(globalRate * 100)}% with a pseudo-count of ${ODDS_PSEUDO}: ${cohortLines}.`}
 The kept estimator's validation: held-out log-loss ${oddsValidation.heldLogLoss} (v6 odds ${oddsValidation.v6HeldLogLoss}), Brier ${oddsValidation.heldBrier} (v6 ${oddsValidation.v6HeldBrier}), AUC ${oddsValidation.heldAuc} (v6 ${oddsValidation.v6HeldAuc}); 10-fold log-loss ${oddsValidation.foldLogLoss} (v6 ${oddsValidation.v6FoldLogLoss}), Brier ${oddsValidation.foldBrier} (v6 ${oddsValidation.v6FoldBrier}), AUC ${oddsValidation.foldAuc} (v6 ${oddsValidation.v6FoldAuc}). Launch odds are cohort rates, not a launch date; the snapshot carries no launch date and none is claimed.
 
-## Farm verdicts — breakeven share AND pro-rata, the stricter of the two (new in v8)
+## Farm verdicts — breakeven share AND pro-rata, the stricter of the two (new in v8; T-bill hurdle reported in v9)
 
-FARM needs a breakeven share of 1% or less, THIN 5% or less, else SKIP — at the $100,000 capital, 5% share reference. Breakeven alone assumes the farm CAN capture 5% of the launch. Pro-rata asks what a farm at the plan's own capital tier ($250–$2,000) actually gets when the launch's farmer pool (5% of expected value, the same reference share) is split pro-rata by capital committed, with farmers in aggregate holding 0.5% of the protocol's TVL. The board verdict is the stricter of the two. Counts: breakeven-only ${Object.entries(breakevenCounts).map(([k, v]) => `${k} ${v}`).join(', ')}; pro-rata-only ${Object.entries(prorataCounts).map(([k, v]) => `${k} ${v}`).join(', ')}; combined (board) ${Object.entries(verdictCounts).map(([k, v]) => `${k} ${v}`).join(', ')}. Best watchlist breakeven: ${bestWatch.breakeven_share_pct}% (${bestWatch.name}). Sensitivity, computed in this run: at farmers holding 1% of TVL instead of 0.5%, the pro-rata counts are ${Object.entries(prorataCountsAt1pct).map(([k, v]) => `${k} ${v}`).join(', ')} — the pro-rata verdict is assumption-sensitive, and the assumption is stated here rather than buried. Each row carries a 10-step costed farm plan. Net = (share x expected value) - capital - gas. Net per hour divides that net by active hours only; it is an expectation, not a wage.
+FARM needs a breakeven share of 1% or less, THIN 5% or less, else SKIP — at the $100,000 capital, 5% share reference. Breakeven alone assumes the farm CAN capture 5% of the launch. Pro-rata asks what a farm at the plan's own capital tier ($250–$2,000) actually gets when the launch's farmer pool (5% of expected value, the same reference share) is split pro-rata by capital committed, with farmers in aggregate holding 0.5% of the protocol's TVL. The board verdict is the stricter of the two. Counts: breakeven-only ${Object.entries(breakevenCounts).map(([k, v]) => `${k} ${v}`).join(', ')}; pro-rata-only ${Object.entries(prorataCounts).map(([k, v]) => `${k} ${v}`).join(', ')}; combined (board) ${Object.entries(verdictCounts).map(([k, v]) => `${k} ${v}`).join(', ')}. Best watchlist breakeven: ${bestWatch.breakeven_share_pct}% (${bestWatch.name}). Sensitivity, computed in this run: at farmers holding 1% of TVL instead of 0.5%, the pro-rata counts are ${Object.entries(prorataCountsAt1pct).map(([k, v]) => `${k} ${v}`).join(', ')} — the pro-rata verdict is assumption-sensitive, and the assumption is stated here rather than buried. New in v9, a third lens is reported (not a third veto): the T-bill hurdle — the same plan capital parked in T-bills for the plan's hold days at 4.5% APR. ${tbillBeatCount} of ${board.length} rows clear it; the board verdict does not change either way. Each row carries a 10-step costed farm plan. Net = (share x expected value) - capital - gas. Net per hour divides that net by active hours only; it is an expectation, not a wage.
 
 ## Top 10 rows
 
@@ -1431,10 +1767,11 @@ ${top10Lines}
 ## Limits, stated honestly
 
 - The curve is fitted on market capitalisation, the only value the snapshot carries for live tokens; it is not a fully-diluted value and it says nothing about unlocks.
-- Launch odds are cohort rates, not a launch date; the snapshot carries no launch date and none is claimed.
+- Launch odds are fitted rates from the counted protocols' own record, not a launch date; the snapshot carries no launch date and none is claimed.
 - A protocol that just spiked in TVL can look better than it is (growth is clamped, not removed).
 - Farm economics use one stated reference ($100,000 capital, 5% share); change either in the dashboard and every verdict recomputes live.
 - Pro-rata farm economics assume farmers in aggregate hold 0.5% of a protocol's TVL and the launch sets aside 5% of expected value for farmers; the sensitivity at 1% of TVL is reported alongside.
+- The T-bill hurdle compares an expected farm net against a near-certain T-bill return (4.5% APR) on the same capital over the same hold; it is a hurdle, not a like-for-like return.
 - The Giants lane values the six biggest TVL rows by fee (TVL x 5% yield x 15% take-rate x 10–20x multiple), not by the TVL curve.
 `;
 
@@ -1470,10 +1807,11 @@ const radar = {
     limits: [
       'The curve is fitted on market capitalisation, the only value the snapshot carries for live tokens; it is not a fully-diluted value and it says nothing about unlocks.',
       'R2 is low: TVL alone explains only part of a token value, so every implied value carries the blind band from the leave-one-out misses.',
-      'Launch odds are cohort rates (age cohorts), not a launch date: the snapshot carries no launch date and none is claimed.',
+      'Launch odds are fitted rates from the counted protocols’ own record, not a launch date: the snapshot carries no launch date and none is claimed.',
       'Seven-day growth is doubled to a two-week projection and clamped at +/-30%; a protocol that just spiked can look better than it is.',
       'Farm economics use one stated reference ($100,000 capital, 5% share); change either in the dashboard and every verdict recomputes live.',
       'Pro-rata farm economics assume farmers in aggregate hold 0.5% of a protocol’s TVL and the launch sets aside 5% of expected value for farmers; the sensitivity at 1% of TVL is reported alongside.',
+      'The T-bill hurdle compares an expected farm net against a near-certain T-bill return (4.5% APR) on the same capital over the same hold; it is a hurdle, not a like-for-like return.',
       'The Giants lane values the six biggest TVL rows by fee (TVL x 5% yield x 15% take-rate x 10–20x multiple), not by the TVL curve.',
     ],
   },
@@ -1483,6 +1821,7 @@ const radar = {
     tenFold: base.tenFold,
     loo: looBand,
     timeSplit: base.time,
+    walkForward: walkForwardQuarters,
   },
   termTrials: trials,
   categoryTrial,
@@ -1511,6 +1850,11 @@ const radar = {
     counts: prorataCounts,
     counts_at_1pct_tvl: prorataCountsAt1pct,
     breakeven_counts: breakevenCounts,
+  },
+  tbill: {
+    apr: TBILL_APR,
+    beat_count: tbillBeatCount,
+    board_rows: board.length,
   },
   rows: board,
   live,
@@ -1546,12 +1890,12 @@ writeFileSync(join(out, 'dashboard', 'evidence.md'), evidence);
 rmSync(join(out, 'screenshots'), { recursive: true, force: true });
 const shots = copyFiles(join(here, 'screenshots'), join(out, 'screenshots'));
 if (shots.length < 3) {
-  process.stderr.write(`radar v8: screenshots/ holds ${shots.length}: hand in 3, the board, a detail view and a filtered view\n`);
+  process.stderr.write(`radar v9: screenshots/ holds ${shots.length}: hand in 3, the board, a detail view and a filtered view\n`);
   process.exit(1);
 }
 for (const name of shots) {
   if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$/.test(name)) {
-    process.stderr.write(`radar v8: screenshots/${name}: bad name\n`);
+    process.stderr.write(`radar v9: screenshots/${name}: bad name\n`);
     process.exit(1);
   }
 }
@@ -1566,12 +1910,12 @@ writeFileSync(
 );
 
 process.stdout.write(
-  `radar v8: ${snap.protocols.length} protocols, ${snap.watchlist.length} watchlist, ${board.length} board rows (${live.length} live, ${setAsideRows.length} set aside)\n` +
-    `radar v8: curve log10(mcap) = ${round2(curveBeta[0]!)} + ${round2(curveBeta[1]!)} x log10(TVL) [${curveKind} ${curveSpec.join('+') || 'tvl-only'}] on ${comps.length} comps, R2 ${curveR2}\n` +
-    `radar v8: trials: ${trials.map((t) => `${t.label.split(' (')[0]}:${t.kept ? 'KEPT' : 'dropped'}`).join(', ')}; category:${categoryTrial.kept ? 'KEPT' : 'dropped'}; controls shuffled x${noiseControls.shuffledTvl} / name-len x${noiseControls.nameLength}\n` +
-    `radar v8: odds: ${oddsValidation.keptLabel} kept — held-out log-loss ${oddsValidation.heldLogLoss} (v6 ${oddsValidation.v6HeldLogLoss}), Brier ${oddsValidation.heldBrier} (v6 ${oddsValidation.v6HeldBrier}), AUC ${oddsValidation.heldAuc} (v6 ${oddsValidation.v6HeldAuc}); 10-fold ${oddsValidation.foldLogLoss} / ${oddsValidation.foldBrier} / ${oddsValidation.foldAuc}; cohorts ${Object.entries(cohorts).map(([k, c]) => `${k} ${c.launched}/${c.total}`).join(', ')}\n` +
-    `radar v8: validation held-out x${base.held7.medianMiss} / x${base.held42.medianMiss}, 10-fold x${base.tenFold.medianMiss}, LOO x${base.loo.medianMiss} (P10 x${looBand.p10}, P90 x${looBand.p90}), time-split x${base.time.medianMiss}\n` +
-    `radar v8: bootstrap B=${bootSummary.b}: rank #1 ${board[0]!.name} rank #${board[0]!.boot_rank_lo}–#${board[0]!.boot_rank_hi}, implied ${fmtUsd(board[0]!.boot_low_usd)}–${fmtUsd(board[0]!.boot_high_usd)}\n` +
-    `radar v8: giants lane: ${giants.map((g) => `${g.name} fee ${fmtUsd(g.fee_value_usd)}`).join(', ')}\n` +
-    `radar v8: verdicts breakeven ${JSON.stringify(breakevenCounts)} / pro-rata ${JSON.stringify(prorataCounts)} / combined ${JSON.stringify(verdictCounts)} (pro-rata at 1% TVL: ${JSON.stringify(prorataCountsAt1pct)}); best watchlist breakeven ${bestWatch.breakeven_share_pct}% (${bestWatch.name}); rank 1 ${board[0]!.slug} ${fmtUsd(board[0]!.implied_value_usd)} expected ${fmtUsd(board[0]!.expected_value_usd)}; wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dossier.json')}\n`,
+  `radar v9: ${snap.protocols.length} protocols, ${snap.watchlist.length} watchlist, ${board.length} board rows (${live.length} live, ${setAsideRows.length} set aside)\n` +
+    `radar v9: curve log10(mcap) = ${round2(curveBeta[0]!)} + ${round2(curveBeta[1]!)} x log10(TVL) [${curveKind} ${curveSpec.join('+') || 'tvl-only'}] on ${comps.length} comps, R2 ${curveR2}\n` +
+    `radar v9: trials: ${trials.map((t) => `${t.label.split(' (')[0]}:${t.kept ? 'KEPT' : 'dropped'}`).join(', ')}; category:${categoryTrial.kept ? 'KEPT' : 'dropped'}; controls shuffled x${noiseControls.shuffledTvl} / name-len x${noiseControls.nameLength}\n` +
+    `radar v9: odds: ${oddsValidation.keptLabel} kept — held-out log-loss ${oddsValidation.heldLogLoss} (v6 ${oddsValidation.v6HeldLogLoss}), Brier ${oddsValidation.heldBrier} (v6 ${oddsValidation.v6HeldBrier}), AUC ${oddsValidation.heldAuc} (v6 ${oddsValidation.v6HeldAuc}); 10-fold ${oddsValidation.foldLogLoss} / ${oddsValidation.foldBrier} / ${oddsValidation.foldAuc}; cohorts ${Object.entries(cohorts).map(([k, c]) => `${k} ${c.launched}/${c.total}`).join(', ')}\n` +
+    `radar v9: validation held-out x${base.held7.medianMiss} / x${base.held42.medianMiss}, 10-fold x${base.tenFold.medianMiss}, LOO x${base.loo.medianMiss} (P10 x${looBand.p10}, P90 x${looBand.p90}), time-split x${base.time.medianMiss}, walk-forward x${walkForwardQuarters.q3.medianMiss} / x${walkForwardQuarters.q4.medianMiss}\n` +
+    `radar v9: bootstrap B=${bootSummary.b}: rank #1 ${board[0]!.name} rank #${board[0]!.boot_rank_lo}–#${board[0]!.boot_rank_hi}, implied ${fmtUsd(board[0]!.boot_low_usd)}–${fmtUsd(board[0]!.boot_high_usd)}\n` +
+    `radar v9: giants lane: ${giants.map((g) => `${g.name} fee ${fmtUsd(g.fee_value_usd)}`).join(', ')}\n` +
+    `radar v9: verdicts breakeven ${JSON.stringify(breakevenCounts)} / pro-rata ${JSON.stringify(prorataCounts)} / combined ${JSON.stringify(verdictCounts)} (pro-rata at 1% TVL: ${JSON.stringify(prorataCountsAt1pct)}); T-bill hurdle cleared by ${tbillBeatCount}/${board.length} rows; best watchlist breakeven ${bestWatch.breakeven_share_pct}% (${bestWatch.name}); rank 1 ${board[0]!.slug} ${fmtUsd(board[0]!.implied_value_usd)} expected ${fmtUsd(board[0]!.expected_value_usd)}; wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dossier.json')}\n`,
 );

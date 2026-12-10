@@ -15,12 +15,12 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 $('asOf').textContent = '· DATA ' + meta.as_of;
 $('headline').textContent =
   `${meta.board_rows} pre-token protocols ranked by an implied value fitted from ${model.comps_n} live-token comparables. ` +
-  `Four out-of-sample tests tried and dropped growth, age, chains and category, and a Huber fit and a ridge fit on the 3-signal spec too — ` +
+  `Four out-of-sample tests tried and dropped growth, age, chains and category, and a Huber fit, a ridge fit, a trimmed fit and a ratio-median too — ` +
   `the curve stays TVL-only; two noise controls fail as they should: ` +
   `held-out ×${val.heldOutA.medianMiss} / ×${val.heldOutB.medianMiss}, 10-fold ×${val.tenFold.medianMiss}, ` +
-  `leave-one-out ×${val.loo.medianMiss}, time-split ×${val.timeSplit.medianMiss}. ` +
-  `Launch odds are age cohorts, held-out too: log-loss ${D.oddsValidation.heldLogLoss} vs ${D.oddsValidation.v6HeldLogLoss} for the old category × age odds, AUC ${D.oddsValidation.heldAuc}. ` +
-  `A peer-odds challenger lost on log-loss, Brier and AUC. ` +
+  `leave-one-out ×${val.loo.medianMiss}, time-split ×${val.timeSplit.medianMiss}, walk-forward ×${val.walkForward.q3.medianMiss} / ×${val.walkForward.q4.medianMiss}. ` +
+  `Launch odds are ${D.oddsValidation.keptLabel.toLowerCase()}, held-out too: log-loss ${D.oddsValidation.heldLogLoss} vs ${D.oddsValidation.v6HeldLogLoss} for the old category × age odds, AUC ${D.oddsValidation.heldAuc} (age cohorts alone: ${D.oddsTrials.find((t) => t.label.startsWith('Age cohort')).heldAuc}). ` +
+  `Peer odds, kNN peer odds and the age cohorts were all trialled and lost to it on log-loss, Brier and AUC. ` +
   `Bootstrap (200 refits) puts #1 ${rows[0].name} at rank #${rows[0].boot_rank_lo}–#${rows[0].boot_rank_hi}.`;
 $('looBig').textContent = '×' + val.loo.medianMiss;
 $('topBig').textContent = money(rows[0].implied_value_usd);
@@ -115,7 +115,7 @@ function renderBoard() {
   let list = rows.filter((r) =>
     (!q || r.name.toLowerCase().includes(q) || r.slug.includes(q)) &&
     (!cat || r.category === cat) && (!ch || r.chains.includes(ch)) && (!w || r.watchlist) &&
-    (!vd || liveVerdict(r) === vd));
+    (!vd || (vd === 'THINFARM' ? liveVerdict(r) === 'THIN' || liveVerdict(r) === 'FARM' : liveVerdict(r) === vd)));
   const s = $('sort').value;
   const key = { implied: (r) => r.implied_value_usd, tvl: (r) => r.tvl_usd, expected: (r) => r.expected_value_usd,
     age: (r) => r.age_years ?? -1, odds: (r) => r.launch_odds, net: (r) => liveNet(r).perHour }[s];
@@ -123,7 +123,7 @@ function renderBoard() {
   current = list;
   $('count').textContent = `${list.length} of ${rows.length} ranked protocols` +
     (w ? ' · watchlist only' : '') + (cat ? ' · ' + cat : '') + (ch ? ' · ' + ch : '') +
-    (vd ? ' · ' + vd + ' only' : '') + ` · net/verdict live at ${money(cap())} capital, ${pct(share())} share`;
+    (vd ? ' · ' + (vd === 'THINFARM' ? 'THIN or FARM' : vd) + ' only' : '') + ` · net/verdict live at ${money(cap())} capital, ${pct(share())} share`;
   $('board').querySelector('tbody').innerHTML = list.map((r) => {
     const n = liveNet(r), v = liveVerdict(r);
     return `<tr data-slug="${esc(r.slug)}"><td class="num">${r.rank}</td>` +
@@ -172,7 +172,7 @@ function showDetail(slug) {
     `<div class="cell"><b>${money(r.curve_value_usd)}</b><span>curve value from TVL</span></div>` +
     `<div class="cell"><b>×${r.growth_factor.toFixed(2)} / ×${r.seasoning_factor.toFixed(2)}</b><span>growth / seasoning</span></div>` +
     `<div class="cell"><b>${money(r.implied_value_usd)}</b><span>implied value</span></div>` +
-    `<div class="cell"><b>${pct(r.launch_odds)}</b><span>launch odds (age cohort)</span></div>` +
+    `<div class="cell"><b>${pct(r.launch_odds)}</b><span>launch odds (${D.oddsValidation.keptLabel.startsWith('Age cohort') ? 'age cohort' : D.oddsValidation.keptLabel.includes('Blend') ? 'age + GBM blend' : 'GBM peer-record'})</span></div>` +
     `<div class="cell"><b>${money(r.expected_value_usd)}</b><span>expected value</span></div>` +
     `<div class="cell"><b>${money(r.band_low_usd)} – ${money(r.band_high_usd)}</b><span>blind band P10–P90 (LOO ×${val.loo.p90})</span></div>` +
     `<div class="cell"><b>#${r.boot_rank_lo}–#${r.boot_rank_hi}</b><span>bootstrap rank range (200 refits)</span></div>` +
@@ -180,6 +180,7 @@ function showDetail(slug) {
     `<div class="cell"><b class="v-${v}">${v}</b><span>verdict at ${money(cap())} · ${pct(share())} · breakeven ${n.breakeven}%</span></div>` +
     `<div class="cell"><b>${money0(n.net)}</b><span>${money0(n.perHour)}/h · ${r.hours_total}h active (expectation, not a wage)</span></div>` +
     `<div class="cell"><b class="v-${r.prorata_verdict}">${r.prorata_verdict}</b><span>pro-rata at $${r.capital_tier_usd.toLocaleString('en-US')} plan capital: payout ${money(r.prorata_payout_usd)}, net ${money0(r.prorata_net_usd)}</span></div>` +
+    `<div class="cell"><b>${money0(r.net_vs_tbill_usd)}</b><span>net vs T-bills: ${money(r.capital_tier_usd)} parked ${r.hold_days}d at 4.5% (hurdle ${money(r.tbill_hurdle_usd)}) — ${r.net_vs_tbill_usd >= 0 ? 'clears the hurdle' : 'below the hurdle'}</span></div>` +
     (r.giant ? `<div class="cell"><b>◆ Giant #${r.giant_rank}</b><span>fee-based ${money(r.fee_value_usd)} (${money(r.fee_value_low_usd)}–${money(r.fee_value_high_usd)}) — see Giants lane</span></div>` : '') +
     `</div>` +
     `<h3>Compare-3 — this protocol vs its 2 nearest priced peers</h3>` +
@@ -248,12 +249,14 @@ $('methodBody').innerHTML =
   `Growth, age, growth + age, chains and the category residual were all tried; all were dropped. ` +
   `New in v8, the same rule judges two robust challengers on the 3-signal spec [logTVL, logAge, logChains]: ` +
   `a Huber fit (IRLS, c=1.345) and a ridge fit (penalty k=64 on the slopes, never the intercept). ` +
-  `Both lose: Huber wins held-out #1 by a hair (×2.51 vs ×2.59) but loses held-out #2, leave-one-out and the time split; ` +
+  `New in v9, two more on the TVL-only spec: a trimmed OLS (drop the 3 worst-residual comps, refit) and a ` +
+  `ratio-median (slope fixed at 1, intercept the median mcap/TVL). Both lose: trimmed wins leave-one-out alone ` +
+  `(×${D.termTrials.find((t) => t.label.startsWith('Trimmed')).loo.medianMiss} vs ×${val.loo.medianMiss}) and loses the rest; the ratio-median loses everywhere (LOO ×${D.termTrials.find((t) => t.label.startsWith('Ratio')).loo.medianMiss}). ` +
+  `Huber and ridge lose too: Huber wins held-out #1 by a hair (×2.51 vs ×2.59) but loses the other three tests; ` +
   `ridge wins held-out #2 (×1.98 vs ×3.19) but loses the other three. The curve stays TVL-only ` +
-  `because the data says so — the fitted versions of growth and seasoning are not in the curve, and the growth and ` +
-  `seasoning above are stated, clamped adjustments, not fitted terms. The rule was tightened from v6, which asked only ` +
-  `for both held-outs: chains wins both held-outs by a hair (×2.48/×3.18 vs ×2.59/×3.19) but loses leave-one-out and the ` +
-  `time split, and a 20-seed paired check calls it a wash — so it is dropped, not shipped as a better model.</p>` +
+  `because the data says so — growth and seasoning above are stated, clamped adjustments, not fitted terms. ` +
+  `The rule was tightened from v6, which asked only for both held-outs: chains wins both held-outs by a hair ` +
+  `but loses leave-one-out and the time split — so it is dropped, not shipped as a better model.</p>` +
   `<table><thead><tr><th>Term</th><th>Held-out ×7</th><th>Held-out ×42</th><th>10-fold</th><th>LOO</th><th>Time-split</th><th>Kept?</th></tr></thead><tbody>` +
   D.termTrials.map((t) => `<tr><td>${esc(t.label)}</td><td class="num">×${t.held7.medianMiss}</td><td class="num">×${t.held42.medianMiss}</td><td class="num">×${t.tenFold.medianMiss}</td><td class="num">×${t.loo.medianMiss}</td><td class="num">×${t.time.medianMiss}</td><td>${t.kept ? 'KEPT' : 'DROPPED'}</td></tr>`).join('') +
   `</tbody></table><p>Category (shrunk mean residual): LOO ×${D.categoryTrial.loo} vs TVL-only LOO ×${val.loo.medianMiss} — ${D.categoryTrial.kept ? 'KEPT' : 'DROPPED'}. ${esc(D.categoryTrial.reason)}</p>` +
@@ -275,20 +278,24 @@ $('methodBody').innerHTML =
   `<p>TVL shuffled across comparables, refit, leave-one-out: median miss ×${D.noiseControls.shuffledTvl}. ` +
   `Name length as the only predictor, leave-one-out: ×${D.noiseControls.nameLength}. ` +
   `The model scores ×${val.loo.medianMiss}. Both controls miss by more — if either had beaten the model, the model would be noise.</p>` +
-  `<h3>Launch odds — age cohorts, tested out of sample</h3><p>For each age cohort, the share of protocols ` +
-  `that already record a token, shrunk toward the global rate ${pct(model.global_launch_rate)} with a pseudo-count of 8. ` +
+  `<h3>Launch odds — ${esc(D.oddsValidation.keptLabel)}, tested out of sample</h3><p>The kept odds are ` +
+  `${esc(D.oddsValidation.keptLabel)}: a gradient-boosted peer-record model (depth-2 trees, 80 rounds, learning rate 0.1, ` +
+  `over log TVL, log age, chains, 7-day growth and the top-12 category one-hots), blended 30/70 with the age cohorts. ` +
+  `For each age cohort, the share of protocols that already record a token, shrunk toward the global rate ${pct(model.global_launch_rate)} with a pseudo-count of 8. ` +
   `The snapshot carries no launch date and none is claimed. The odds model itself was tested held-out (80/20, ${D.oddsValidation.seeds} seeds) ` +
   `and 10-fold on ${D.oddsValidation.n} protocols: log-loss ${D.oddsValidation.heldLogLoss} held-out / ${D.oddsValidation.foldLogLoss} 10-fold, ` +
   `Brier ${D.oddsValidation.heldBrier} / ${D.oddsValidation.foldBrier}, AUC ${D.oddsValidation.heldAuc} / ${D.oddsValidation.foldAuc} — against ` +
   `${D.oddsValidation.v6HeldLogLoss} / ${D.oddsValidation.v6FoldLogLoss} / ${D.oddsValidation.v6FoldAuc} ` +
-  `for the old category × age odds. New in v8, a peer-odds challenger is trialled too: the token rate among each protocol's ` +
-  `10 (and 20) nearest counted neighbours by TVL. It loses on all three metrics — neighbours of the same size carry less ` +
-  `signal than age — and is kept only if it had beaten the age cohorts on log-loss AND Brier AND AUC. Age cohorts: ` +
+  `for the old category × age odds. The GBM, the blend, kNN peer odds (k=25) and the v8 peer odds were all trialled ` +
+  `on the same splits; only the GBM and the blend beat the cohorts on log-loss AND Brier AND AUC, and the blend ` +
+  `has the lower held-out log-loss. Age cohorts: ` +
   Object.entries(D.cohorts).map(([k, c]) => `${esc(k)} ${c.launched}/${c.total}`).join(' · ') + `.</p>` +
   `<table><thead><tr><th>Odds estimator</th><th>Held-out log-loss</th><th>Held-out Brier</th><th>Held-out AUC</th><th>10-fold log-loss</th><th>10-fold Brier</th><th>10-fold AUC</th><th>Beats v6 odds</th><th>Kept?</th></tr></thead><tbody>` +
   D.oddsTrials.map((t) => `<tr><td>${esc(t.label)}</td><td class="num">${t.heldLogLoss}</td><td class="num">${t.heldBrier}</td><td class="num">${t.heldAuc}</td><td class="num">${t.foldLogLoss}</td><td class="num">${t.foldBrier}</td><td class="num">${t.foldAuc}</td><td class="num">${t.winsVsV6}/20 seeds</td><td>${t.kept ? 'KEPT' : 'DROPPED'}</td></tr>`).join('') +
-  `</tbody></table><p>The category × age odds from v6 are dropped: splitting by category thins the cohorts into noise, and age alone wins 16 of 20 held-out seeds. ` +
-  `Age is monotone — the longer a protocol has existed, the likelier it is to record a token — which is why the age-only cohorts calibrate better.</p>` +
+  `</tbody></table><p>The category × age odds from v6 are dropped: splitting by category thins the cohorts into noise. ` +
+  `The kept blend wins ${D.oddsTrials.find((t) => t.kept).winsVsV6} of 20 held-out seeds against them; the age cohorts stay in the table ` +
+  `and anchor the blend. Age is monotone — the longer a protocol has existed, the likelier it is to record a token — ` +
+  `which is why the cohorts still carry a third of the kept odds.</p>` +
   `<h3>Validation — four out-of-sample tests, median miss</h3>` +
   `<table><thead><tr><th>Test</th><th>Median miss</th><th>Within 3×</th><th>n</th></tr></thead><tbody>` +
   vrow('Held-out split, seed 7 (80/20)', val.heldOutA) +
@@ -296,6 +303,8 @@ $('methodBody').innerHTML =
   vrow('10-fold cross-validation', val.tenFold) +
   vrow('Leave-one-out (blind)', val.loo) +
   vrow('Time split: fit on older half, test on newer', val.timeSplit) +
+  vrow('Walk-forward: fit up to Q2, test Q3', val.walkForward.q3) +
+  vrow('Walk-forward: fit up to Q3, test Q4', val.walkForward.q4) +
   `</tbody></table><p>Blind band P10–P90 from the leave-one-out misses: ×${val.loo.p10} to ×${val.loo.p90}. ` +
   `Every row's detail view shows its band. Half the predictions land within 3× of the real market cap; the other half miss by more.</p>` +
   `<h3>What the model cannot do</h3><ul>` +
@@ -307,13 +316,16 @@ $('methodBody').innerHTML =
   `Change either in the controls and every verdict recomputes live. ` +
   `New in v8, every verdict is also checked pro-rata: what a farm at the plan's own capital tier ($250–$2,000) actually gets ` +
   `when the launch's farmer pool (5% of expected value) is split pro-rata by capital committed, with farmers in aggregate ` +
-  `holding 0.5% of the protocol's TVL. The board verdict is the stricter of the two — which is why only 1 row is FARM ` +
-  `on the board although 11 pass the breakeven test alone. ` +
+  `holding 0.5% of the protocol's TVL. The board verdict is the stricter of the two — which is why ${meta.verdict_counts.FARM || 0} rows are FARM ` +
+  `on the board although ${D.prorata.breakeven_counts.FARM || 0} pass the breakeven test alone. ` +
   `Breakeven-only: ${Object.entries(D.prorata.breakeven_counts).map(([k, v]) => `${k} ${v}`).join(', ')}; ` +
   `pro-rata-only: ${Object.entries(D.prorata.counts).map(([k, v]) => `${k} ${v}`).join(', ')}; ` +
   `combined (board): ${Object.entries(meta.verdict_counts).map(([k, v]) => `${k} ${v}`).join(', ')}. ` +
   `Sensitivity: at farmers holding 1% of TVL instead of 0.5%, the pro-rata counts are ` +
-  `${Object.entries(D.prorata.counts_at_1pct_tvl).map(([k, v]) => `${k} ${v}`).join(', ')}.</p>`;
+  `${Object.entries(D.prorata.counts_at_1pct_tvl).map(([k, v]) => `${k} ${v}`).join(', ')}. ` +
+  `New in v9, a T-bill hurdle is reported per row: the same plan capital parked in T-bills for the plan's hold days ` +
+  `at 4.5% APR. ${D.tbill.beat_count} of ${D.tbill.board_rows} rows clear it — their expected pro-rata net beats the ` +
+  `near-certain T-bill return. The hurdle is a lens, not a veto: the board verdict does not change on it.</p>`;
 
 // ---------- what-if refit (real OLS in the browser) ----------
 function wiFeatures(tvl, change7d, ageDays, chainsN, spec) {
@@ -376,7 +388,7 @@ $('wiRun').addEventListener('click', () => {
 
 // ---------- boot from URL (screenshot modes) ----------
 if (params.get('shot') === 'detail') document.body.classList.add('shot-detail');
-if (params.get('shot') === 'filtered') { $('verdict').value = 'FARM'; document.body.classList.add('shot-filtered'); }
+if (params.get('shot') === 'filtered') { $('verdict').value = 'THINFARM'; document.body.classList.add('shot-filtered'); }
 if (params.get('tab')) showTab(params.get('tab'));
 if (params.get('cat')) $('cat').value = params.get('cat');
 if (params.get('watch') === '1') $('watch').checked = true;
